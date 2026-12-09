@@ -15,11 +15,13 @@ export function ComingSoon({
   phase,
   description,
   dismiss,
+  children,
 }: {
   title: string;
   phase: string;
   description: string;
   dismiss?: 'close' | 'back';
+  children?: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   return (
@@ -42,6 +44,7 @@ export function ComingSoon({
         <Overline color={colors.fuel}>{phase}</Overline>
         <Text style={[words(400), styles.body]}>{description}</Text>
       </Card>
+      {children}
     </View>
   );
 }
