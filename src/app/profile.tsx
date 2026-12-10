@@ -1,9 +1,12 @@
+import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ComingSoon } from '@/components/coming-soon';
 import { Card, Overline } from '@/components/ui';
+import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
+import { GOALS } from '@/lib/targets';
 import { supabase } from '@/lib/supabase';
 import { useWhoop } from '@/lib/whoop';
 import { colors, words } from '@/theme/tokens';
@@ -113,6 +116,32 @@ function WhoopCard() {
   );
 }
 
+function GoalCard() {
+  const { profile, targets, loading } = useProfile();
+  const goal = GOALS.find((g) => g.key === profile?.goal);
+  return (
+    <Card style={{ gap: 10 }}>
+      <Overline>Goal and targets</Overline>
+      {loading ? (
+        <StatusLine color={colors.muted} text="Checking…" />
+      ) : goal && targets ? (
+        <>
+          <Text style={[words(600), styles.text]}>{goal.label}</Text>
+          <Text style={[words(400), styles.note]}>
+            {targets.kcal.toLocaleString('en-US')} kcal · P {targets.protein} g · C {targets.carbs} g · F {targets.fat} g a day,
+            plus a strain bonus on hard days.
+          </Text>
+        </>
+      ) : (
+        <Text style={[words(400), styles.note]}>Set your goal to get daily calorie and macro targets.</Text>
+      )}
+      <Link href="/setup" asChild>
+        <Button label={goal ? 'Change goal' : 'Set your goal'} kind={goal ? 'secondary' : 'primary'} onPress={() => {}} />
+      </Link>
+    </Card>
+  );
+}
+
 function AccountCard() {
   const { session, error } = useSession();
   const guest = session?.user.is_anonymous;
@@ -175,6 +204,7 @@ export default function ProfileScreen() {
       phase="Build phases 3 to 5"
       description="Goals, targets, Siri and privacy settings arrive as each piece is built."
       dismiss="back">
+      <GoalCard />
       <WhoopCard />
       <AccountCard />
       <BackOfficeCard />

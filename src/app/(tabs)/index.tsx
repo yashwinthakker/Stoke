@@ -5,8 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { Bar, Card, Num, Overline, Ring } from '@/components/ui';
-import { dayLabel, fmt, sampleDay, sleepLabel } from '@/data/sample-day';
-import { clock, mealsForDay, sumItems, type Meal } from '@/lib/meals';
+import { dayLabel, fmt, sleepLabel } from '@/data/sample-day';
+import { clock, loggingStreak, mealsForDay, sumItems, type Meal } from '@/lib/meals';
+import { useProfile } from '@/lib/profile';
+import { todaysTargets } from '@/lib/targets';
 import { localToday, useWhoop } from '@/lib/whoop';
 import { colors, numbers, radius, space, words } from '@/theme/tokens';
 
@@ -94,9 +96,10 @@ function ConnectWhoopCard() {
 
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
-  const day = sampleDay; // targets, streak and Fuel Score stay sample data until phase 5
+  const { targets: base, loading: profileLoading } = useProfile();
   const today = localToday();
   const [meals, setMeals] = useState<Meal[] | null>(null);
+  const [streak, setStreak] = useState(0);
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -110,6 +113,7 @@ export default function TodayScreen() {
           })
           .catch(() => active && setMeals([]));
       load();
+      loggingStreak(today).then((n) => active && setStreak(n));
       return () => {
         active = false;
       };
@@ -120,7 +124,18 @@ export default function TodayScreen() {
   const health = connected ? latest : null;
   const healthLabel = !health ? null : health.day === today ? 'WHOOP · today' : `WHOOP · ${dayLabel(health.day)}`;
   const eaten = sumItems((meals ?? []).filter((m) => m.status === 'ready').flatMap((m) => m.food_items));
-  const left = Math.max(0, day.targets.kcal - eaten.kcal);
+  const todayStrain = health && health.day === today ? health.strain : null;
+  const target = base ? todaysTargets(base, todayStrain) : null;
+  const left = target ? Math.max(0, target.kcal - eaten.kcal) : 0;
+  // Interim Fuel Score: how far along today's protein and calorie targets you are,
+  // with going well over on calories costing points. The full score comes with Progress.
+  const score = target
+    ? Math.round(
+        50 * Math.min(1, eaten.protein / Math.max(1, target.protein)) +
+          50 * Math.min(1, eaten.kcal / target.kcal) -
+          Math.max(0, eaten.kcal / target.kcal - 1.1) * 100,
+      )
+    : null;
 
   return (
     <ScrollView
@@ -136,10 +151,10 @@ export default function TodayScreen() {
         </View>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Link href="/progress" asChild>
-            <Pressable style={styles.streak} accessibilityLabel={`${day.streakDays}-day logging streak`}>
+            <Pressable style={styles.streak} accessibilityLabel={`${streak}-day logging streak`}>
               <Icon name="flame" size={15} color={colors.streak} />
-              <Text style={[numbers, { fontSize: 18, color: colors.streak }]}>{day.streakDays}</Text>
-              <Text style={[words(400), { fontSize: 11, color: '#C9A68A' }]}>days</Text>
+              <Text style={[numbers, { fontSize: 18, color: colors.streak }]}>{streak}</Text>
+              <Text style={[words(400), { fontSize: 11, color: '#C9A68A' }]}>{streak === 1 ? 'day' : 'days'}</Text>
             </Pressable>
           </Link>
           <Link href="/profile" asChild>
@@ -154,7 +169,7 @@ export default function TodayScreen() {
 
       {/* Fuel Score + WHOOP */}
       <Card style={styles.scoreCard}>
-        <Ring value={day.fuelScore} label={String(day.fuelScore)} caption="SO FAR" />
+        <Ring value={score ?? 0} label={score == null ? '–' : String(score)} caption="SO FAR" />
         <View style={{ flex: 1, gap: 8 }}>
           <View style={{ gap: 1 }}>
             <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Fuel Score</Text>
@@ -171,36 +186,54 @@ export default function TodayScreen() {
       </Card>
 
       {/* Fuel left */}
-      <Card style={{ gap: 12 }}>
-        <View style={styles.rowBetweenEnd}>
-          <View style={{ gap: 2 }}>
-            <Overline>Fuel left</Overline>
-            <Num value={fmt(left)} unit=" kcal" size={52} />
+      {target ? (
+        <Card style={{ gap: 12 }}>
+          <View style={styles.rowBetweenEnd}>
+            <View style={{ gap: 2 }}>
+              <Overline>Fuel left</Overline>
+              <Num value={fmt(left)} unit=" kcal" size={52} />
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 3 }}>
+              <Text style={[words(400), styles.small]}>
+                {fmt(eaten.kcal)} of {fmt(target.kcal)}
+              </Text>
+              {target.bonus > 0 ? <Text style={[words(600), styles.pill]}>+{target.bonus} strain day</Text> : null}
+            </View>
           </View>
-          <View style={{ alignItems: 'flex-end', gap: 3 }}>
-            <Text style={[words(400), styles.small]}>
-              {fmt(eaten.kcal)} of {fmt(day.targets.kcal)}
-            </Text>
-            <Text style={[words(600), styles.pill]}>+{day.targets.strainBonusKcal} strain day</Text>
+          <Bar value={eaten.kcal / target.kcal} color={colors.fuel} height={8} />
+          <View style={{ flexDirection: 'row', gap: 14 }}>
+            <Macro label="Protein" value={eaten.protein} target={target.protein} color={colors.protein} />
+            <Macro label="Carbs" value={eaten.carbs} target={target.carbs} color={colors.carbs} />
+            <Macro label="Fat" value={eaten.fat} target={target.fat} color={colors.fat} />
           </View>
-        </View>
-        <Bar value={eaten.kcal / day.targets.kcal} color={colors.fuel} height={8} />
-        <View style={{ flexDirection: 'row', gap: 14 }}>
-          <Macro label="Protein" value={eaten.protein} target={day.targets.protein} color={colors.protein} />
-          <Macro label="Carbs" value={eaten.carbs} target={day.targets.carbs} color={colors.carbs} />
-          <Macro label="Fat" value={eaten.fat} target={day.targets.fat} color={colors.fat} />
-        </View>
-      </Card>
+        </Card>
+      ) : !profileLoading ? (
+        <Link href="/setup" asChild>
+          <Pressable style={styles.next} accessibilityRole="button" accessibilityLabel="Set your goal">
+            <View style={styles.nextIcon}>
+              <Icon name="arrow" size={17} color={colors.ink} strokeWidth={2.4} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Set your goal</Text>
+              <Text style={[words(400), styles.small]}>
+                {fmt(eaten.kcal)} kcal eaten so far · takes a minute to get your daily targets
+              </Text>
+            </View>
+          </Pressable>
+        </Link>
+      ) : null}
 
       {/* What next */}
-      <Link href="/coach" asChild>
+      <Link href={{ pathname: '/coach', params: { ask: 'next' } }} asChild>
         <Pressable style={styles.next} accessibilityRole="button">
           <View style={styles.nextIcon}>
             <Icon name="arrow" size={17} color={colors.ink} strokeWidth={2.4} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[words(600), { fontSize: 15, color: colors.text }]}>What should I eat next?</Text>
-            <Text style={[words(400), styles.small]}>{day.nextIdea}</Text>
+            <Text style={[words(400), styles.small]}>
+              {target ? `A meal that fits your ${fmt(left)} kcal left` : 'Ask the coach for an idea'}
+            </Text>
           </View>
         </Pressable>
       </Link>

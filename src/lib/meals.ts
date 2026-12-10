@@ -178,3 +178,21 @@ export function toDraft(f: FoodItem): FoodDraft {
   const { id: _id, meal_id: _m, position: _p, ...rest } = f;
   return rest;
 }
+
+/** Days in a row (ending today, or yesterday if nothing is logged yet today) with at least one saved meal. */
+export async function loggingStreak(today = localToday()): Promise<number> {
+  const since = new Date(Date.now() - 400 * 86_400_000).toLocaleDateString('en-CA');
+  const { data } = await supabase.from('meals').select('day').eq('status', 'ready').gte('day', since);
+  const days = new Set((data ?? []).map((m) => m.day as string));
+  const step = (d: string, n: number) => {
+    const [y, m, dd] = d.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10);
+  };
+  let cursor = days.has(today) ? today : step(today, -1);
+  let streak = 0;
+  while (days.has(cursor)) {
+    streak += 1;
+    cursor = step(cursor, -1);
+  }
+  return streak;
+}

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
@@ -25,7 +25,9 @@ export function ComingSoon({
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.page, { paddingTop: insets.top + 12 }]}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.ink }}
+      contentContainerStyle={[styles.page, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24 }]}>
       <View style={styles.header}>
         {dismiss ? (
           <Pressable
@@ -45,12 +47,12 @@ export function ComingSoon({
         <Text style={[words(400), styles.body]}>{description}</Text>
       </Card>
       {children}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.ink, paddingHorizontal: space.xl, gap: 16 },
+  page: { paddingHorizontal: space.xl, gap: 16 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 24, letterSpacing: -0.3, color: colors.text },
   body: { fontSize: 15, lineHeight: 22, color: colors.soft },

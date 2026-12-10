@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { SessionProvider, useSession } from '@/lib/session';
+import { ProfileProvider } from '@/lib/profile';
 import { WhoopProvider } from '@/lib/whoop';
 
 import {
@@ -31,9 +32,11 @@ export default function RootLayout() {
 
   return (
     <SessionProvider>
-      <WhoopProvider>
-        <App />
-      </WhoopProvider>
+      <ProfileProvider>
+        <WhoopProvider>
+          <App />
+        </WhoopProvider>
+      </ProfileProvider>
     </SessionProvider>
   );
 }
@@ -57,6 +60,7 @@ function App() {
         <Stack.Screen name="profile" />
         <Stack.Screen name="whoop-return" />
         <Stack.Screen name="meal/[id]" />
+        <Stack.Screen name="setup" options={{ presentation: 'fullScreenModal' }} />
       </Stack>
     </>
   );
