@@ -1,10 +1,11 @@
 import { Link } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { Bar, Card, Num, Overline, Ring } from '@/components/ui';
 import { dayLabel, fmt, sampleDay, sleepLabel, totals, type Meal } from '@/data/sample-day';
+import { localToday, useWhoop } from '@/lib/whoop';
 import { colors, numbers, radius, space, words } from '@/theme/tokens';
 
 function recoveryColor(r: number) {
@@ -48,9 +49,41 @@ function MacroTag({ letter, grams, color }: { letter: string; grams: number; col
   );
 }
 
+function ConnectWhoopCard() {
+  const { connect, busy, message } = useWhoop();
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.next, pressed && { opacity: 0.7 }]}
+      onPress={connect}
+      disabled={!!busy}
+      accessibilityRole="button"
+      accessibilityLabel="Connect WHOOP"
+      accessibilityState={{ busy: busy === 'connecting' }}>
+      <View style={styles.nextIcon}>
+        {busy === 'connecting' ? (
+          <ActivityIndicator color={colors.ink} />
+        ) : (
+          <Icon name="arrow" size={17} color={colors.ink} strokeWidth={2.4} />
+        )}
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Connect WHOOP</Text>
+        <Text style={[words(400), styles.small, message ? { color: colors.recoveryMid } : null]}>
+          {message ?? 'Tap to bring in your recovery, strain and sleep'}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
-  const day = sampleDay;
+  const day = sampleDay; // meals, targets and Fuel Score stay sample data until phases 4 and 5
+  const today = localToday();
+  const { status, latest, loading } = useWhoop();
+  const connected = !!status?.connected;
+  const health = connected ? latest : null;
+  const healthLabel = !health ? null : health.day === today ? 'WHOOP · today' : `WHOOP · ${dayLabel(health.day)}`;
   const eaten = totals(day.meals);
   const left = Math.max(0, day.targets.kcal - eaten.kcal);
 
@@ -61,7 +94,7 @@ export default function TodayScreen() {
       {/* Header */}
       <View style={styles.header}>
         <View style={{ gap: 2 }}>
-          <Overline>{dayLabel(day.date)}</Overline>
+          <Overline>{dayLabel(today)}</Overline>
           <Text style={[words(600), styles.title]} accessibilityRole="header">
             Today
           </Text>
@@ -82,14 +115,23 @@ export default function TodayScreen() {
         </View>
       </View>
 
+      {!loading && !connected ? <ConnectWhoopCard /> : null}
+
       {/* Fuel Score + WHOOP */}
       <Card style={styles.scoreCard}>
         <Ring value={day.fuelScore} label={String(day.fuelScore)} caption="SO FAR" />
         <View style={{ flex: 1, gap: 8 }}>
-          <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Fuel Score</Text>
-          <Stat label="Recovery" value={`${day.recovery}%`} color={recoveryColor(day.recovery)} />
-          <Stat label="Strain" value={day.strain.toFixed(1)} />
-          <Stat label="Sleep" value={sleepLabel(day.sleepMinutes)} />
+          <View style={{ gap: 1 }}>
+            <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Fuel Score</Text>
+            {healthLabel ? <Text style={[words(400), { fontSize: 11, color: colors.muted }]}>{healthLabel}</Text> : null}
+          </View>
+          <Stat
+            label="Recovery"
+            value={health?.recovery_pct != null ? `${health.recovery_pct}%` : '–'}
+            color={health?.recovery_pct != null ? recoveryColor(health.recovery_pct) : colors.muted}
+          />
+          <Stat label="Strain" value={health?.strain != null ? health.strain.toFixed(1) : '–'} />
+          <Stat label="Sleep" value={health?.sleep_minutes != null ? sleepLabel(health.sleep_minutes) : '–'} />
         </View>
       </Card>
 
@@ -131,7 +173,7 @@ export default function TodayScreen() {
       {/* Meals */}
       <View>
         <View style={[styles.rowBetweenEnd, { marginBottom: 2 }]}>
-          <Overline>Meals</Overline>
+          <Overline>Meals · sample until food logging</Overline>
         </View>
         {day.meals.map((m, i) => (
           <MealRow key={m.id} meal={m} last={i === day.meals.length - 1} />

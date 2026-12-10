@@ -4,6 +4,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { SessionProvider, useSession } from '@/lib/session';
+import { WhoopProvider } from '@/lib/whoop';
+
 import {
   BarlowSemiCondensed_600SemiBold,
   colors,
@@ -24,11 +27,26 @@ export default function RootLayout() {
     Inter_700Bold,
   });
 
-  useEffect(() => {
-    if (loaded || error) SplashScreen.hideAsync();
-  }, [loaded, error]);
-
   if (!loaded && !error) return null;
+
+  return (
+    <SessionProvider>
+      <WhoopProvider>
+        <App />
+      </WhoopProvider>
+    </SessionProvider>
+  );
+}
+
+function App() {
+  const { ready } = useSession();
+
+  // Keep the splash screen up until the account is ready.
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return null;
 
   return (
     <>
@@ -37,6 +55,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="log" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="profile" />
+        <Stack.Screen name="whoop-return" />
       </Stack>
     </>
   );
