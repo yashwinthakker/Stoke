@@ -1,0 +1,363 @@
+// Training: logging gym sessions, strength progress and the Muscle Load Index.
+//
+// Muscle Load Index (0-100 per muscle), as designed in the spec:
+// - Each set adds reps x weight to the muscles it works: primary muscles count fully,
+//   secondary muscles at half. Bodyweight moves use 60% of body weight (or 45 kg).
+// - Load fades with a 36-hour half-life, so a hard session is mostly gone in 3-4 days.
+//   Low WHOOP recovery slows the fade a little; high recovery speeds it up.
+// - It is scored against your own hardest recent session for that muscle (at least a
+//   standard reference), so 100 means "as loaded as your hardest day".
+// It is an estimate from what you log, not a measurement of muscle damage.
+import { supabase } from '@/lib/supabase';
+import { localToday } from '@/lib/whoop';
+
+export type Exercise = {
+  id: string;
+  name: string;
+  primary_muscles: string[];
+  secondary_muscles: string[];
+  equipment: string | null;
+  is_bodyweight: boolean;
+};
+
+export type GymSet = { id?: string; exercise_id: string; set_number: number; reps: number | null; weight_kg: number | null };
+
+export type Session = {
+  id: string;
+  started_at: string;
+  day: string;
+  name: string | null;
+  notes: string | null;
+  gym_sets: GymSet[];
+};
+
+export const MUSCLES: { id: string; label: string }[] = [
+  { id: 'chest', label: 'Chest' },
+  { id: 'front_delts', label: 'Front shoulders' },
+  { id: 'side_delts', label: 'Side shoulders' },
+  { id: 'rear_delts', label: 'Rear shoulders' },
+  { id: 'biceps', label: 'Biceps' },
+  { id: 'triceps', label: 'Triceps' },
+  { id: 'forearms', label: 'Forearms' },
+  { id: 'upper_back', label: 'Upper back' },
+  { id: 'lats', label: 'Lats' },
+  { id: 'lower_back', label: 'Lower back' },
+  { id: 'core', label: 'Core' },
+  { id: 'glutes', label: 'Glutes' },
+  { id: 'quads', label: 'Quads' },
+  { id: 'hamstrings', label: 'Hamstrings' },
+  { id: 'calves', label: 'Calves' },
+];
+
+export const muscleLabel = (id: string) => MUSCLES.find((m) => m.id === id)?.label ?? id;
+
+const HALF_LIFE_HOURS = 36;
+const REFERENCE_LOAD = 2500; // kg x reps that counts as a hard day for a muscle, before personalising
+
+/** Estimated one-rep max (Epley). Only meaningful for 1-12 reps. */
+export function e1rm(weight: number, reps: number): number {
+  if (!weight || !reps) return 0;
+  if (reps === 1) return weight;
+  return weight * (1 + Math.min(reps, 12) / 30);
+}
+
+export function setLoad(set: GymSet, ex: Exercise | undefined, bodyWeightKg: number | null): number {
+  if (!set.reps) return 0;
+  const weight = set.weight_kg || (ex?.is_bodyweight ? 0.6 * (bodyWeightKg ?? 75) : 0);
+  return set.reps * weight;
+}
+
+/** Load each muscle received in one session. */
+export function sessionMuscleLoad(
+  s: Session,
+  exercises: Map<string, Exercise>,
+  bodyWeightKg: number | null,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const set of s.gym_sets) {
+    const ex = exercises.get(set.exercise_id);
+    if (!ex) continue;
+    const load = setLoad(set, ex, bodyWeightKg);
+    for (const m of ex.primary_muscles) out[m] = (out[m] ?? 0) + load;
+    for (const m of ex.secondary_muscles) out[m] = (out[m] ?? 0) + load * 0.5;
+  }
+  return out;
+}
+
+/** Muscle Load Index for every muscle, right now. */
+export function muscleLoadIndex(
+  sessions: Session[],
+  exercises: Map<string, Exercise>,
+  bodyWeightKg: number | null,
+  recoveryPct: number | null,
+  now = Date.now(),
+): Record<string, number> {
+  // Recovery nudges the fade: 33% recovery → slower (x0.8), 100% → faster (x1.15).
+  const recoveryFactor = recoveryPct == null ? 1 : 0.65 + (recoveryPct / 100) * 0.5;
+  const halfLife = HALF_LIFE_HOURS / recoveryFactor;
+
+  const remaining: Record<string, number> = {};
+  const hardest: Record<string, number> = {};
+  for (const s of sessions) {
+    const loads = sessionMuscleLoad(s, exercises, bodyWeightKg);
+    const hours = Math.max(0, (now - Date.parse(s.started_at)) / 3_600_000);
+    const fade = Math.pow(0.5, hours / halfLife);
+    for (const [m, load] of Object.entries(loads)) {
+      remaining[m] = (remaining[m] ?? 0) + load * fade;
+      hardest[m] = Math.max(hardest[m] ?? 0, load);
+    }
+  }
+  const index: Record<string, number> = {};
+  for (const { id } of MUSCLES) {
+    const ref = Math.max(REFERENCE_LOAD, hardest[id] ?? 0);
+    index[id] = Math.min(100, Math.round((100 * (remaining[id] ?? 0)) / ref));
+  }
+  return index;
+}
+
+export function loadLevel(index: number): { label: string; color: string } {
+  if (index >= 67) return { label: 'Loaded', color: '#FF5A5A' };
+  if (index >= 34) return { label: 'Working', color: '#FFC233' };
+  if (index >= 10) return { label: 'Recovering', color: '#3BF0A0' };
+  return { label: 'Fresh', color: '#2A3A33' };
+}
+
+// ---------------------------------------------------------------------------
+// Data
+// ---------------------------------------------------------------------------
+
+export async function exerciseCatalogue(): Promise<Exercise[]> {
+  const { data, error } = await supabase.from('exercises').select('*').order('name');
+  if (error) throw new Error(error.message);
+  return data as Exercise[];
+}
+
+const SESSION_SELECT = 'id, started_at, day, name, notes, gym_sets(id, exercise_id, set_number, reps, weight_kg)';
+
+export async function recentSessions(days = 56): Promise<Session[]> {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data, error } = await supabase
+    .from('gym_sessions')
+    .select(SESSION_SELECT)
+    .gte('started_at', since)
+    .order('started_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data as Session[]).map((s) => ({
+    ...s,
+    gym_sets: [...s.gym_sets].sort((a, b) => a.set_number - b.set_number),
+  }));
+}
+
+export async function getSession(id: string): Promise<Session | null> {
+  const { data, error } = await supabase.from('gym_sessions').select(SESSION_SELECT).eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as Session | null) ?? null;
+}
+
+/** Saves a session (new or edited) with all its sets. */
+export async function saveSession(
+  session: { id?: string; name: string | null; started_at?: string },
+  sets: GymSet[],
+): Promise<string> {
+  let id = session.id;
+  if (!id) {
+    const started = session.started_at ?? new Date().toISOString();
+    const { data, error } = await supabase
+      .from('gym_sessions')
+      .insert({ name: session.name, started_at: started, day: localToday() })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+    id = data.id as string;
+  } else {
+    const { error } = await supabase.from('gym_sessions').update({ name: session.name }).eq('id', id);
+    if (error) throw new Error(error.message);
+    await supabase.from('gym_sets').delete().eq('session_id', id);
+  }
+  const rows = sets
+    .filter((s) => s.reps)
+    .map((s) => ({ session_id: id, exercise_id: s.exercise_id, set_number: s.set_number, reps: s.reps, weight_kg: s.weight_kg }));
+  if (rows.length) {
+    const { error } = await supabase.from('gym_sets').insert(rows);
+    if (error) throw new Error(error.message);
+  }
+  return id;
+}
+
+export async function deleteSession(id: string) {
+  const { error } = await supabase.from('gym_sessions').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export type LiftProgress = {
+  exercise: Exercise;
+  best: number; // best estimated 1RM in the last 2 weeks of training
+  before: number | null; // best estimated 1RM from 4-8 weeks ago
+  lastSet: { weight: number; reps: number; day: string };
+  history: { day: string; e1rm: number }[];
+};
+
+/** Per-exercise strength progress from logged sets (weighted lifts only). */
+export function liftProgress(sessions: Session[], exercises: Map<string, Exercise>): LiftProgress[] {
+  const byEx = new Map<string, { day: string; e1rm: number; weight: number; reps: number; at: number }[]>();
+  for (const s of sessions) {
+    for (const set of s.gym_sets) {
+      if (!set.weight_kg || !set.reps) continue;
+      const list = byEx.get(set.exercise_id) ?? [];
+      list.push({ day: s.day, e1rm: e1rm(set.weight_kg, set.reps), weight: set.weight_kg, reps: set.reps, at: Date.parse(s.started_at) });
+      byEx.set(set.exercise_id, list);
+    }
+  }
+  const now = Date.now();
+  const out: LiftProgress[] = [];
+  for (const [id, sets] of byEx) {
+    const ex = exercises.get(id);
+    if (!ex) continue;
+    sets.sort((a, b) => a.at - b.at);
+    const perDay = new Map<string, number>();
+    for (const s of sets) perDay.set(s.day, Math.max(perDay.get(s.day) ?? 0, s.e1rm));
+    const latestAt = sets[sets.length - 1].at;
+    const recent = sets.filter((s) => s.at >= latestAt - 14 * 86_400_000);
+    const older = sets.filter((s) => s.at <= now - 28 * 86_400_000 && s.at >= now - 56 * 86_400_000);
+    const last = sets[sets.length - 1];
+    out.push({
+      exercise: ex,
+      best: Math.max(...recent.map((s) => s.e1rm)),
+      before: older.length ? Math.max(...older.map((s) => s.e1rm)) : null,
+      lastSet: { weight: last.weight, reps: last.reps, day: last.day },
+      history: [...perDay].map(([day, v]) => ({ day, e1rm: Math.round(v * 10) / 10 })),
+    });
+  }
+  return out.sort((a, b) => b.history.length - a.history.length);
+}
+
+export type GroupStats = {
+  load: number;
+  weeklyVolume: number;
+  volumeChangePct: number | null; // vs the same 7 days four weeks earlier
+  lift: { name: string; best: number; changePct: number | null; series: number[] } | null;
+};
+
+/** Volume and best lift for a muscle group (muscles = the group's muscle ids). */
+export function groupStats(
+  muscles: string[],
+  sessions: Session[],
+  exercises: Map<string, Exercise>,
+  loadIndex: Record<string, number>,
+  bodyWeightKg: number | null,
+  now = Date.now(),
+): GroupStats {
+  const inGroup = (ex: Exercise) => ex.primary_muscles.some((m) => muscles.includes(m));
+  const volumeBetween = (fromDays: number, toDays: number) =>
+    sessions
+      .filter((s) => {
+        const age = (now - Date.parse(s.started_at)) / 86_400_000;
+        return age >= fromDays && age < toDays;
+      })
+      .reduce(
+        (sum, s) =>
+          sum +
+          s.gym_sets.reduce((v, set) => {
+            const ex = exercises.get(set.exercise_id);
+            return ex && inGroup(ex) ? v + setLoad(set, ex, bodyWeightKg) : v;
+          }, 0),
+        0,
+      );
+  const thisWeek = volumeBetween(0, 7);
+  const then = volumeBetween(28, 35);
+
+  // The group's most-logged weighted lift, with its best estimated 1RM per week (8 weeks).
+  const counts = new Map<string, number>();
+  for (const s of sessions)
+    for (const set of s.gym_sets) {
+      const ex = exercises.get(set.exercise_id);
+      if (ex && inGroup(ex) && set.weight_kg && set.reps) counts.set(ex.id, (counts.get(ex.id) ?? 0) + 1);
+    }
+  const topId = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  let lift: GroupStats['lift'] = null;
+  if (topId) {
+    const weekly: number[] = [];
+    for (let w = 7; w >= 0; w--) {
+      let best = 0;
+      for (const s of sessions) {
+        const age = (now - Date.parse(s.started_at)) / 86_400_000;
+        if (age < w * 7 || age >= (w + 1) * 7) continue;
+        for (const set of s.gym_sets)
+          if (set.exercise_id === topId && set.weight_kg && set.reps) best = Math.max(best, e1rm(set.weight_kg, set.reps));
+      }
+      if (best) weekly.push(Math.round(best * 10) / 10);
+    }
+    const first = weekly[0];
+    const last = weekly[weekly.length - 1];
+    lift = {
+      name: exercises.get(topId)!.name,
+      best: last,
+      changePct: weekly.length > 1 && first ? Math.round(((last - first) / first) * 100) : null,
+      series: weekly,
+    };
+  }
+  return {
+    load: Math.max(0, ...muscles.map((m) => loadIndex[m] ?? 0)),
+    weeklyVolume: Math.round(thisWeek),
+    volumeChangePct: then > 0 ? Math.round(((thisWeek - then) / then) * 100) : null,
+    lift,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// AI suggested session
+// ---------------------------------------------------------------------------
+
+export type PlanExercise = {
+  exercise_id: string;
+  sets: number;
+  reps: number;
+  weight_kg: number | null;
+  last: string;
+  change: string;
+};
+export type Plan = { name: string; duration_min: number; why: string[]; exercises: PlanExercise[]; fuel_tip: string };
+
+/** A short text summary of recent sets for the AI: one line per session. */
+export function historySummary(sessions: Session[], exercises: Map<string, Exercise>, max = 10): string {
+  return sessions
+    .slice(0, max)
+    .map((s) => {
+      const groups = new Map<string, GymSet[]>();
+      for (const set of s.gym_sets) groups.set(set.exercise_id, [...(groups.get(set.exercise_id) ?? []), set]);
+      const parts = [...groups].map(([id, sets]) => {
+        const reps = sets.map((x) => x.reps).join('/');
+        const top = Math.max(...sets.map((x) => x.weight_kg ?? 0));
+        return `${id} (${exercises.get(id)?.name ?? id}): ${sets.length} sets, reps ${reps}${top ? `, at ${top} kg` : ''}`;
+      });
+      return `${s.day}${s.name ? ` "${s.name}"` : ''}: ${parts.join('; ')}`;
+    })
+    .join('\n');
+}
+
+export async function latestPlan(day = localToday()): Promise<Plan | null> {
+  const { data } = await supabase
+    .from('coach_messages')
+    .select('content')
+    .eq('kind', 'workout_suggestion')
+    .eq('day', day)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  try {
+    return data?.[0] ? (JSON.parse(data[0].content as string) as Plan) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function suggestWorkout(load: Record<string, number>, history: string): Promise<Plan> {
+  const { data, error } = await supabase.functions.invoke('workout-suggest', {
+    body: { load, history, today: localToday() },
+  });
+  if (error) {
+    const ctx = (error as { context?: Response }).context;
+    const body = ctx && typeof ctx.json === 'function' ? await ctx.json().catch(() => null) : null;
+    throw new Error(body?.error ?? 'Could not plan a session right now.');
+  }
+  return data.plan as Plan;
+}

@@ -61,6 +61,8 @@ function App() {
         <Stack.Screen name="whoop-return" />
         <Stack.Screen name="meal/[id]" />
         <Stack.Screen name="setup" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="workout/[id]" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="plan" />
       </Stack>
     </>
   );

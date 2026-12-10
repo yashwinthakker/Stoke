@@ -76,6 +76,8 @@ export default function LogScreen() {
         if (!shot?.uri) throw new Error('No photo was taken. Try again.');
         return logPhoto(shot.uri);
       });
+    } else if (mode === 'gym') {
+      router.replace({ pathname: '/workout/[id]', params: { id: 'new' } });
     } else if (mode === 'voice' || mode === 'text') {
       if (!text.trim()) return setError('Describe what you ate first.');
       await run(() => logWords(text, mode));
@@ -91,7 +93,7 @@ export default function LogScreen() {
 
   const usual = favs[0];
   const shutterLabel =
-    mode === 'photo' ? 'Take photo' : mode === 'gym' ? 'Gym logging comes with the Train tab' : 'Log it';
+    mode === 'photo' ? 'Take photo' : mode === 'gym' ? 'Start a workout' : 'Log it';
 
   return (
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -150,8 +152,17 @@ export default function LogScreen() {
 
         {mode === 'gym' ? (
           <View style={styles.center}>
-            <Overline>Say or type your sets</Overline>
-            <Text style={[words(400), styles.hint]}>Gym logging arrives with the Train tab in the next phase.</Text>
+            <Overline>Log your sets</Overline>
+            <Text style={[words(400), styles.hint]}>Pick exercises and log weight and reps for each set.</Text>
+            <Pressable
+              style={styles.allow}
+              onPress={() => router.replace({ pathname: '/workout/[id]', params: { id: 'new' } })}
+              accessibilityRole="button">
+              <Text style={[words(600), { color: colors.ink, fontSize: 15 }]}>Start a workout</Text>
+            </Pressable>
+            <Pressable onPress={() => router.replace('/plan')} accessibilityRole="button" style={{ paddingVertical: 8 }}>
+              <Text style={[words(600), { color: colors.fuel, fontSize: 14 }]}>Or get today&apos;s suggested session</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -215,8 +226,8 @@ export default function LogScreen() {
 
           <Pressable
             onPress={shutter}
-            disabled={busy || mode === 'gym'}
-            style={({ pressed }) => [styles.shutter, (pressed || mode === 'gym') && { opacity: 0.6 }]}
+            disabled={busy}
+            style={({ pressed }) => [styles.shutter, pressed && { opacity: 0.6 }]}
             accessibilityRole="button"
             accessibilityLabel={shutterLabel}>
             <View style={styles.shutterInner}>
