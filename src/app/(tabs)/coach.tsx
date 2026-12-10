@@ -15,10 +15,19 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
+import type { DayReview, MorningPlan } from '@/lib/briefs';
 import { supabase } from '@/lib/supabase';
-import { colors, words } from '@/theme/tokens';
+import { fmt } from '@/data/sample-day';
+import { colors, numbers, words } from '@/theme/tokens';
+import { Overline } from '@/components/ui';
 
-type Message = { id: string; role: 'user' | 'coach'; content: string; created_at: string };
+type Message = {
+  id: string;
+  role: 'user' | 'coach';
+  kind: 'chat' | 'morning_plan' | 'day_review';
+  content: string;
+  created_at: string;
+};
 
 const CHIPS = ['What should I eat next?', 'Plan my dinner', 'How did I do today?', 'Pre-workout snack'];
 
@@ -37,6 +46,61 @@ async function errorText(error: unknown): Promise<string> {
   return 'The coach is unavailable right now. Try again in a minute.';
 }
 
+function parse<T>(content: string): T | null {
+  try {
+    return JSON.parse(content) as T;
+  } catch {
+    return null;
+  }
+}
+
+function Tile({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+  return (
+    <View style={styles.tile}>
+      <Text style={[words(400), { fontSize: 11, color: colors.muted }]}>{label}</Text>
+      <Text style={[numbers, { fontSize: 18, color }]}>{value}</Text>
+    </View>
+  );
+}
+
+function PlanCard({ plan }: { plan: MorningPlan | null }) {
+  if (!plan) return null;
+  return (
+    <View style={[styles.coachBubble, { gap: 8 }]}>
+      <Overline color={colors.fuel}>Today&apos;s plan</Overline>
+      <Text style={[words(400), styles.coachText]}>{plan.headline}</Text>
+      {plan.target_kcal ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Tile label="Calories" value={fmt(plan.target_kcal)} />
+          <Tile label="Protein" value={`${plan.target_protein_g} g`} color={colors.protein} />
+          <Tile label="Carbs" value={`${plan.target_carbs_g} g`} color={colors.carbs} />
+        </View>
+      ) : null}
+      <Text style={[words(400), { fontSize: 14, lineHeight: 20, color: colors.soft }]}>
+        {plan.fuel} {plan.training}
+      </Text>
+      <Pressable onPress={() => router.push('/plan')} accessibilityRole="button">
+        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Today&apos;s session is ready ›</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ReviewCard({ review }: { review: DayReview | null }) {
+  if (!review) return null;
+  return (
+    <View style={[styles.coachBubble, { gap: 6 }]}>
+      <Overline color={colors.fuel}>Day review{review.fuel_score != null ? ` · score ${review.fuel_score}` : ''}</Overline>
+      <Text style={[words(400), styles.coachText]}>
+        {review.nutrition_fix} {review.training_watch}
+      </Text>
+      <Pressable onPress={() => router.push('/review')} accessibilityRole="button">
+        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Open the full review ›</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export default function CoachScreen() {
   const insets = useSafeAreaInsets();
   const { ask } = useLocalSearchParams<{ ask?: string }>();
@@ -50,8 +114,8 @@ export default function CoachScreen() {
   const load = useCallback(async () => {
     const { data } = await supabase
       .from('coach_messages')
-      .select('id, role, content, created_at')
-      .eq('kind', 'chat')
+      .select('id, role, kind, content, created_at')
+      .in('kind', ['chat', 'morning_plan', 'day_review'])
       .order('created_at', { ascending: false })
       .limit(60);
     setMessages(((data as Message[]) ?? []).reverse());
@@ -72,7 +136,10 @@ export default function CoachScreen() {
       setError(null);
       setThinking(true);
       // Show the question straight away while the coach thinks.
-      setMessages((m) => [...m, { id: `local-${Date.now()}`, role: 'user', content: message, created_at: new Date().toISOString() }]);
+      setMessages((m) => [
+        ...m,
+        { id: `local-${Date.now()}`, role: 'user', kind: 'chat', content: message, created_at: new Date().toISOString() },
+      ]);
       const { error: fnError } = await supabase.functions.invoke('coach-chat', { body: { message } });
       if (fnError) setError(await errorText(fnError));
       await load();
@@ -129,11 +196,17 @@ export default function CoachScreen() {
           return (
             <View key={m.id} style={{ gap: 10 }}>
               {gap ? <Text style={[words(400), styles.stamp]}>{stamp(m.created_at)}</Text> : null}
-              <View style={m.role === 'user' ? styles.userBubble : styles.coachBubble}>
-                <Text style={[words(400), m.role === 'user' ? styles.userText : styles.coachText]} selectable>
-                  {m.content}
-                </Text>
-              </View>
+              {m.kind === 'morning_plan' ? (
+                <PlanCard plan={parse<MorningPlan>(m.content)} />
+              ) : m.kind === 'day_review' ? (
+                <ReviewCard review={parse<DayReview>(m.content)} />
+              ) : (
+                <View style={m.role === 'user' ? styles.userBubble : styles.coachBubble}>
+                  <Text style={[words(400), m.role === 'user' ? styles.userText : styles.coachText]} selectable>
+                    {m.content}
+                  </Text>
+                </View>
+              )}
             </View>
           );
         })}
@@ -253,5 +326,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
   },
+  tile: { flex: 1, backgroundColor: colors.raised, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10 },
   send: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.fuel, alignItems: 'center', justifyContent: 'center' },
 });

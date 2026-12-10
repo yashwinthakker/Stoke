@@ -36,8 +36,9 @@ function TabButton({ icon, label, isFocused, ref, ...props }: TabButtonProps) {
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   return (
-    <Tabs>
-      <TabSlot />
+    <Tabs style={{ flex: 1 }}>
+      {/* flex: 1 keeps each screen to the space above the tab bar, so long screens scroll inside it. */}
+      <TabSlot style={{ flex: 1 }} />
       <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <TabTrigger name="today" asChild>
           <TabButton icon="today" label="Today" />

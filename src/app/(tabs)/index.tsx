@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/icon';
 import { Bar, Card, Num, Overline, Ring } from '@/components/ui';
 import { dayLabel, fmt, sleepLabel } from '@/data/sample-day';
+import { getBrief, type MorningPlan } from '@/lib/briefs';
 import { clock, loggingStreak, mealsForDay, sumItems, type Meal } from '@/lib/meals';
 import { useProfile } from '@/lib/profile';
 import { todaysTargets } from '@/lib/targets';
@@ -100,6 +101,8 @@ export default function TodayScreen() {
   const today = localToday();
   const [meals, setMeals] = useState<Meal[] | null>(null);
   const [streak, setStreak] = useState(0);
+  const [plan, setPlan] = useState<MorningPlan | null>(null);
+  const hour = new Date().getHours();
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -114,6 +117,12 @@ export default function TodayScreen() {
           .catch(() => active && setMeals([]));
       load();
       loggingStreak(today).then((n) => active && setStreak(n));
+      // The morning plan is written once a day (from 4am) and reused after that.
+      if (new Date().getHours() >= 4) {
+        getBrief('morning_plan')
+          .then((p) => active && setPlan(p.day === today ? p : null))
+          .catch(() => {});
+      }
       return () => {
         active = false;
       };
@@ -166,6 +175,32 @@ export default function TodayScreen() {
       </View>
 
       {!loading && !connected ? <ConnectWhoopCard /> : null}
+
+      {plan ? (
+        <Link href="/coach" asChild>
+          <Pressable style={styles.planCard} accessibilityRole="button" accessibilityLabel={`Today's plan. ${plan.headline}`}>
+            <Overline color={colors.fuel}>Today&apos;s plan</Overline>
+            <Text style={[words(500), { fontSize: 14, lineHeight: 20, color: colors.text }]}>{plan.headline}</Text>
+            <Text style={[words(400), { fontSize: 13, lineHeight: 19, color: colors.soft }]}>
+              {plan.training}
+            </Text>
+          </Pressable>
+        </Link>
+      ) : null}
+
+      {hour >= 17 && (meals?.length ?? 0) > 0 ? (
+        <Link href="/review" asChild>
+          <Pressable style={styles.next} accessibilityRole="button">
+            <View style={styles.nextIcon}>
+              <Icon name="arrow" size={17} color={colors.ink} strokeWidth={2.4} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Review your day</Text>
+              <Text style={[words(400), styles.small]}>Your nutritionist and trainer on how today went</Text>
+            </View>
+          </Pressable>
+        </Link>
+      ) : null}
 
       {/* Fuel Score + WHOOP */}
       <Card style={styles.scoreCard}>
@@ -292,6 +327,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scoreCard: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  planCard: {
+    gap: 6,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.fuelBorder,
+  },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowBetweenEnd: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   small: { fontSize: 12, color: colors.muted },
