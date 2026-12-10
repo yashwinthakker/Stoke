@@ -56,6 +56,7 @@ function App() {
         <Stack.Screen name="log" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="profile" />
         <Stack.Screen name="whoop-return" />
+        <Stack.Screen name="meal/[id]" />
       </Stack>
     </>
   );

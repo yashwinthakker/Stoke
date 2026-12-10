@@ -1,10 +1,12 @@
-import { Link } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { Bar, Card, Num, Overline, Ring } from '@/components/ui';
-import { dayLabel, fmt, sampleDay, sleepLabel, totals, type Meal } from '@/data/sample-day';
+import { dayLabel, fmt, sampleDay, sleepLabel } from '@/data/sample-day';
+import { clock, mealsForDay, sumItems, type Meal } from '@/lib/meals';
 import { localToday, useWhoop } from '@/lib/whoop';
 import { colors, numbers, radius, space, words } from '@/theme/tokens';
 
@@ -18,26 +20,40 @@ function Macro({ label, value, target, color }: { label: string; value: number; 
   return (
     <View style={styles.macro}>
       <Text style={[words(400), styles.small]}>{label}</Text>
-      <Num value={value} unit={` / ${target} g`} size={19} />
+      <Num value={Math.round(value)} unit={` / ${target} g`} size={19} />
       <Bar value={value / target} color={color} />
     </View>
   );
 }
 
 function MealRow({ meal, last }: { meal: Meal; last: boolean }) {
+  const t = sumItems(meal.food_items);
+  const pending = meal.status === 'estimating';
   return (
-    <View style={[styles.meal, !last && styles.mealDivider]}>
-      <Text style={[numbers, styles.mealTime]}>{meal.time}</Text>
+    <Pressable
+      onPress={() => router.push({ pathname: '/meal/[id]', params: { id: meal.id } })}
+      style={({ pressed }) => [styles.meal, !last && styles.mealDivider, pressed && { opacity: 0.7 }]}
+      accessibilityRole="button"
+      accessibilityLabel={`${meal.title ?? 'Meal'}, ${Math.round(t.kcal)} kcal. Open to edit.`}>
+      <Text style={[numbers, styles.mealTime]}>{clock(meal.eaten_at)}</Text>
       <View style={{ flex: 1, gap: 3 }}>
-        <Text style={[words(500), styles.mealName]}>{meal.name}</Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <MacroTag letter="P" grams={meal.protein} color={colors.protein} />
-          <MacroTag letter="C" grams={meal.carbs} color={colors.carbs} />
-          <MacroTag letter="F" grams={meal.fat} color={colors.fat} />
-        </View>
+        <Text style={[words(500), styles.mealName]} numberOfLines={1}>
+          {meal.title ?? (pending ? 'Reading your meal…' : 'Meal')}
+        </Text>
+        {pending || meal.status === 'failed' ? (
+          <Text style={[words(400), styles.small, meal.status === 'failed' && { color: colors.recoveryMid }]}>
+            {pending ? 'Estimating…' : 'Needs your input · tap to add foods'}
+          </Text>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <MacroTag letter="P" grams={Math.round(t.protein)} color={colors.protein} />
+            <MacroTag letter="C" grams={Math.round(t.carbs)} color={colors.carbs} />
+            <MacroTag letter="F" grams={Math.round(t.fat)} color={colors.fat} />
+          </View>
+        )}
       </View>
-      <Text style={[numbers, { fontSize: 18, color: colors.text }]}>{meal.kcal}</Text>
-    </View>
+      <Text style={[numbers, { fontSize: 18, color: colors.text }]}>{pending ? '–' : fmt(t.kcal)}</Text>
+    </Pressable>
   );
 }
 
@@ -78,13 +94,32 @@ function ConnectWhoopCard() {
 
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
-  const day = sampleDay; // meals, targets and Fuel Score stay sample data until phases 4 and 5
+  const day = sampleDay; // targets, streak and Fuel Score stay sample data until phase 5
   const today = localToday();
+  const [meals, setMeals] = useState<Meal[] | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const load = () =>
+        mealsForDay(today)
+          .then((m) => {
+            if (!active) return;
+            setMeals(m);
+            // Re-check while a meal is still being read.
+            if (m.some((x) => x.status === 'estimating')) setTimeout(() => active && load(), 3000);
+          })
+          .catch(() => active && setMeals([]));
+      load();
+      return () => {
+        active = false;
+      };
+    }, [today]),
+  );
   const { status, latest, loading } = useWhoop();
   const connected = !!status?.connected;
   const health = connected ? latest : null;
   const healthLabel = !health ? null : health.day === today ? 'WHOOP · today' : `WHOOP · ${dayLabel(health.day)}`;
-  const eaten = totals(day.meals);
+  const eaten = sumItems((meals ?? []).filter((m) => m.status === 'ready').flatMap((m) => m.food_items));
   const left = Math.max(0, day.targets.kcal - eaten.kcal);
 
   return (
@@ -173,11 +208,17 @@ export default function TodayScreen() {
       {/* Meals */}
       <View>
         <View style={[styles.rowBetweenEnd, { marginBottom: 2 }]}>
-          <Overline>Meals · sample until food logging</Overline>
+          <Overline>Meals</Overline>
         </View>
-        {day.meals.map((m, i) => (
-          <MealRow key={m.id} meal={m} last={i === day.meals.length - 1} />
-        ))}
+        {meals === null ? (
+          <Text style={[words(400), styles.small, { paddingVertical: 9 }]}>Loading…</Text>
+        ) : meals.length === 0 ? (
+          <Text style={[words(400), styles.small, { paddingVertical: 9 }]}>
+            Nothing logged yet today. Tap + to snap, say or type your first meal.
+          </Text>
+        ) : (
+          meals.map((m, i) => <MealRow key={m.id} meal={m} last={i === meals.length - 1} />)
+        )}
       </View>
     </ScrollView>
   );
