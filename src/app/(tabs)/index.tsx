@@ -9,6 +9,7 @@ import { dayLabel, fmt, sleepLabel } from '@/data/sample-day';
 import { getBrief, type MorningPlan } from '@/lib/briefs';
 import { clock, loggingStreak, mealsForDay, sumItems, type Meal } from '@/lib/meals';
 import { useProfile } from '@/lib/profile';
+import { fuelScore } from '@/lib/progress';
 import { todaysTargets } from '@/lib/targets';
 import { localToday, useWhoop } from '@/lib/whoop';
 import { colors, numbers, radius, space, words } from '@/theme/tokens';
@@ -29,7 +30,7 @@ function Macro({ label, value, target, color }: { label: string; value: number; 
   );
 }
 
-function MealRow({ meal, last }: { meal: Meal; last: boolean }) {
+function MealRow({ meal, last, hideKcal }: { meal: Meal; last: boolean; hideKcal?: boolean }) {
   const t = sumItems(meal.food_items);
   const pending = meal.status === 'estimating';
   return (
@@ -55,7 +56,7 @@ function MealRow({ meal, last }: { meal: Meal; last: boolean }) {
           </View>
         )}
       </View>
-      <Text style={[numbers, { fontSize: 18, color: colors.text }]}>{pending ? '–' : fmt(t.kcal)}</Text>
+      {!hideKcal ? <Text style={[numbers, { fontSize: 18, color: colors.text }]}>{pending ? '–' : fmt(t.kcal)}</Text> : null}
     </Pressable>
   );
 }
@@ -97,7 +98,8 @@ function ConnectWhoopCard() {
 
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
-  const { targets: base, loading: profileLoading } = useProfile();
+  const { targets: base, loading: profileLoading, profile } = useProfile();
+  const hideKcal = !!profile?.hide_numbers;
   const today = localToday();
   const [meals, setMeals] = useState<Meal[] | null>(null);
   const [streak, setStreak] = useState(0);
@@ -136,15 +138,8 @@ export default function TodayScreen() {
   const todayStrain = health && health.day === today ? health.strain : null;
   const target = base ? todaysTargets(base, todayStrain) : null;
   const left = target ? Math.max(0, target.kcal - eaten.kcal) : 0;
-  // Interim Fuel Score: how far along today's protein and calorie targets you are,
-  // with going well over on calories costing points. The full score comes with Progress.
-  const score = target
-    ? Math.round(
-        50 * Math.min(1, eaten.protein / Math.max(1, target.protein)) +
-          50 * Math.min(1, eaten.kcal / target.kcal) -
-          Math.max(0, eaten.kcal / target.kcal - 1.1) * 100,
-      )
-    : null;
+  // Interim Fuel Score (shared with Progress and the back office; never below 0).
+  const score = target ? fuelScore(eaten.kcal, eaten.protein, target.kcal, target.protein) : null;
 
   return (
     <ScrollView
@@ -226,13 +221,21 @@ export default function TodayScreen() {
           <View style={styles.rowBetweenEnd}>
             <View style={{ gap: 2 }}>
               <Overline>Fuel left</Overline>
-              <Num value={fmt(left)} unit=" kcal" size={52} />
+              {hideKcal ? (
+                <Num value={`${Math.round((left / target.kcal) * 100)}%`} unit=" of today" size={52} />
+              ) : (
+                <Num value={fmt(left)} unit=" kcal" size={52} />
+              )}
             </View>
             <View style={{ alignItems: 'flex-end', gap: 3 }}>
-              <Text style={[words(400), styles.small]}>
-                {fmt(eaten.kcal)} of {fmt(target.kcal)}
-              </Text>
-              {target.bonus > 0 ? <Text style={[words(600), styles.pill]}>+{target.bonus} strain day</Text> : null}
+              {!hideKcal ? (
+                <Text style={[words(400), styles.small]}>
+                  {fmt(eaten.kcal)} of {fmt(target.kcal)}
+                </Text>
+              ) : null}
+              {target.bonus > 0 ? (
+                <Text style={[words(600), styles.pill]}>{hideKcal ? 'Strain day: eat more' : `+${target.bonus} strain day`}</Text>
+              ) : null}
             </View>
           </View>
           <Bar value={eaten.kcal / target.kcal} color={colors.fuel} height={8} />
@@ -267,7 +270,7 @@ export default function TodayScreen() {
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[words(600), { fontSize: 15, color: colors.text }]}>What should I eat next?</Text>
             <Text style={[words(400), styles.small]}>
-              {target ? `A meal that fits your ${fmt(left)} kcal left` : 'Ask the coach for an idea'}
+              {target && !hideKcal ? `A meal that fits your ${fmt(left)} kcal left` : 'Ask the coach for an idea'}
             </Text>
           </View>
         </Pressable>
@@ -285,7 +288,7 @@ export default function TodayScreen() {
             Nothing logged yet today. Tap + to snap, say or type your first meal.
           </Text>
         ) : (
-          meals.map((m, i) => <MealRow key={m.id} meal={m} last={i === meals.length - 1} />)
+          meals.map((m, i) => <MealRow key={m.id} meal={m} last={i === meals.length - 1} hideKcal={hideKcal} />)
         )}
       </View>
     </ScrollView>

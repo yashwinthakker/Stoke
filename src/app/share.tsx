@@ -36,12 +36,12 @@ export default function ShareScreen() {
   const { day: dayParam } = useLocalSearchParams<{ day?: string }>();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { targets } = useProfile();
+  const { targets, profile } = useProfile();
   const today = localToday();
   const day = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : today;
   const [summary, setSummary] = useState<DaySummary | null>(null);
   const [streak, setStreak] = useState(0);
-  const [showCalories, setShowCalories] = useState(true);
+  const [showCalories, setShowCalories] = useState(!profile?.hide_numbers);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const card = useRef<ComponentRef<typeof View>>(null);

@@ -18,6 +18,8 @@ export type Profile = {
   target_protein_g: number | null;
   target_carbs_g: number | null;
   target_fat_g: number | null;
+  targets_manual: boolean;
+  hide_numbers: boolean;
   onboarded_at: string | null;
 };
 
@@ -28,6 +30,11 @@ type ProfileState = {
   targets: (Targets & { fromWhoop: boolean }) | null;
   body: Body | null;
   save: (body: Body, extra?: { diet_type?: string | null; allergies?: string[] }) => Promise<void>;
+  /** Targets set by hand: kept until reset; automatic recalculation skips them. */
+  saveManualTargets: (t: Targets) => Promise<void>;
+  resetTargets: () => Promise<void>;
+  /** Guardrail: hide calorie numbers on Today and the share card. */
+  setHideNumbers: (hide: boolean) => Promise<void>;
   reload: () => Promise<void>;
 };
 
@@ -59,10 +66,34 @@ async function fetchProfile(): Promise<Profile | null> {
   const { data } = await supabase
     .from('profiles')
     .select(
-      'goal, sex, birth_year, height_cm, weight_kg, diet_type, allergies, timezone, target_kcal, target_protein_g, target_carbs_g, target_fat_g, onboarded_at',
+      'goal, sex, birth_year, height_cm, weight_kg, diet_type, allergies, timezone, target_kcal, target_protein_g, target_carbs_g, target_fat_g, targets_manual, hide_numbers, onboarded_at',
     )
     .maybeSingle();
   return (data as Profile | null) ?? null;
+}
+
+const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+/**
+ * On app open: keep the time zone in step with the phone (the back office works out
+ * "today" from it), and refresh automatic targets as WHOOP learns how much you burn.
+ * Returns the updated profile, or null if nothing changed.
+ */
+async function keepFresh(p: Profile | null, uid: string): Promise<Profile | null> {
+  if (!p) return null;
+  const patch: Partial<Profile> = {};
+  const tz = deviceTimeZone();
+  if (p.timezone !== tz) patch.timezone = tz;
+  const body = toBody(p);
+  if (body && !p.targets_manual) {
+    const t = baseTargets(body, await recentBurn());
+    if (Math.abs(t.kcal - (p.target_kcal ?? 0)) >= 30 || t.protein !== p.target_protein_g || t.fat !== p.target_fat_g) {
+      Object.assign(patch, { target_kcal: t.kcal, target_protein_g: t.protein, target_carbs_g: t.carbs, target_fat_g: t.fat });
+    }
+  }
+  if (!Object.keys(patch).length) return null;
+  const { error } = await supabase.from('profiles').update(patch).eq('id', uid);
+  return error ? null : { ...p, ...patch };
 }
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
@@ -78,10 +109,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session) return;
     let active = true;
-    fetchProfile().then((p) => {
+    fetchProfile().then(async (p) => {
       if (!active) return;
       setProfile(p);
       setLoading(false);
+      const fresh = await keepFresh(p, session.user.id);
+      if (active && fresh) setProfile(fresh);
     });
     return () => {
       active = false;
@@ -101,7 +134,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           birth_year: body.birthYear,
           height_cm: body.heightCm,
           weight_kg: body.weightKg,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          timezone: deviceTimeZone(),
+          targets_manual: false,
           target_kcal: t.kcal,
           target_protein_g: t.protein,
           target_carbs_g: t.carbs,
@@ -114,6 +148,49 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       await reload();
     },
     [session, profile?.onboarded_at, reload],
+  );
+
+  const saveManualTargets = useCallback(
+    async (t: Targets) => {
+      const uid = session?.user.id;
+      if (!uid) throw new Error('Not signed in');
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          target_kcal: Math.max(1200, Math.round(t.kcal)),
+          target_protein_g: Math.round(t.protein),
+          target_carbs_g: Math.round(t.carbs),
+          target_fat_g: Math.round(t.fat),
+          targets_manual: true,
+        })
+        .eq('id', uid);
+      if (error) throw new Error(error.message);
+      await reload();
+    },
+    [session, reload],
+  );
+
+  const resetTargets = useCallback(async () => {
+    const b = toBody(profile);
+    const uid = session?.user.id;
+    if (!b || !uid) return;
+    const t = baseTargets(b, await recentBurn());
+    const { error } = await supabase
+      .from('profiles')
+      .update({ target_kcal: t.kcal, target_protein_g: t.protein, target_carbs_g: t.carbs, target_fat_g: t.fat, targets_manual: false })
+      .eq('id', uid);
+    if (error) throw new Error(error.message);
+    await reload();
+  }, [profile, session, reload]);
+
+  const setHideNumbers = useCallback(
+    async (hide: boolean) => {
+      const uid = session?.user.id;
+      if (!uid) return;
+      setProfile((p) => (p ? { ...p, hide_numbers: hide } : p));
+      await supabase.from('profiles').update({ hide_numbers: hide }).eq('id', uid);
+    },
+    [session],
   );
 
   const body = toBody(profile);
@@ -129,7 +206,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       : null;
 
   return (
-    <ProfileContext.Provider value={{ profile, loading, targets, body, save, reload }}>{children}</ProfileContext.Provider>
+    <ProfileContext.Provider value={{ profile, loading, targets, body, save, saveManualTargets, resetTargets, setHideNumbers, reload }}>
+      {children}
+    </ProfileContext.Provider>
   );
 }
 

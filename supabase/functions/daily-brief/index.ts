@@ -72,18 +72,19 @@ Deno.serve(async (req) => {
   const data = await buildData(db, userId);
   const today = data.now.slice(0, 10);
 
-  // Reuse today's one unless asked to refresh.
-  if (!body.refresh) {
-    const { data: existing } = await db
-      .from('coach_messages')
-      .select('content')
-      .eq('user_id', userId)
-      .eq('kind', kind)
-      .eq('day', today)
-      .order('created_at', { ascending: false })
-      .limit(1);
-    if (existing?.[0]) return json({ brief: JSON.parse(existing[0].content as string), cached: true });
-  }
+  // Reuse today's one. Only the day review can be refreshed (after logging more),
+  // at most 5 times a day; the morning plan (the pricier model) is written once a day.
+  const { data: existing } = await db
+    .from('coach_messages')
+    .select('content')
+    .eq('user_id', userId)
+    .eq('kind', kind)
+    .eq('day', today)
+    .order('created_at', { ascending: false })
+    .limit(6);
+  const latest = existing?.[0] ? JSON.parse(existing[0].content as string) : null;
+  const canRefresh = kind === 'day_review' && (existing?.length ?? 0) < 6;
+  if (latest && !(body.refresh && canRefresh)) return json({ brief: latest, cached: true });
 
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const { count } = await db.from('ai_usage').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', since);

@@ -1,6 +1,6 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { ComingSoon } from '@/components/coming-soon';
 import { Card, Overline } from '@/components/ui';
@@ -117,7 +117,7 @@ function WhoopCard() {
 }
 
 function GoalCard() {
-  const { profile, targets, loading } = useProfile();
+  const { profile, targets, loading, setHideNumbers } = useProfile();
   const goal = GOALS.find((g) => g.key === profile?.goal);
   return (
     <Card style={{ gap: 10 }}>
@@ -129,15 +129,35 @@ function GoalCard() {
           <Text style={[words(600), styles.text]}>{goal.label}</Text>
           <Text style={[words(400), styles.note]}>
             {targets.kcal.toLocaleString('en-US')} kcal · P {targets.protein} g · C {targets.carbs} g · F {targets.fat} g a day,
-            plus a strain bonus on hard days.
+            plus a strain bonus on hard days.{' '}
+            {profile?.targets_manual ? 'You set these by hand.' : 'Updated automatically as WHOOP learns your burn.'}
           </Text>
         </>
       ) : (
         <Text style={[words(400), styles.note]}>Set your goal to get daily calorie and macro targets.</Text>
       )}
-      <Link href="/setup" asChild>
-        <Button label={goal ? 'Change goal' : 'Set your goal'} kind={goal ? 'secondary' : 'primary'} onPress={() => {}} />
-      </Link>
+      <View style={styles.buttons}>
+        <Link href="/setup" asChild>
+          <Button label={goal ? 'Change goal' : 'Set your goal'} kind={goal ? 'secondary' : 'primary'} half onPress={() => {}} />
+        </Link>
+        {goal && targets ? (
+          <Link href="/targets" asChild>
+            <Button label="Adjust targets" kind="secondary" half onPress={() => {}} />
+          </Link>
+        ) : null}
+      </View>
+      <View style={styles.toggleRow}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[words(500), styles.text]}>Hide calorie numbers</Text>
+          <Text style={[words(400), styles.note]}>Today shows progress without counting calories.</Text>
+        </View>
+        <Switch
+          value={!!profile?.hide_numbers}
+          onValueChange={setHideNumbers}
+          trackColor={{ true: colors.fuel, false: colors.line }}
+          accessibilityLabel="Hide calorie numbers"
+        />
+      </View>
     </Card>
   );
 }
@@ -145,6 +165,34 @@ function GoalCard() {
 function AccountCard() {
   const { session, error } = useSession();
   const guest = session?.user.is_anonymous;
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function deleteAccount() {
+    setDeleting(true);
+    setDeleteError(null);
+    const { error: fnError } = await supabase.functions.invoke('delete-account', { method: 'POST' });
+    if (fnError) {
+      setDeleteError('Deleting failed. Check your connection and try again.');
+      setDeleting(false);
+      return;
+    }
+    // Start over with a fresh, empty guest account.
+    await supabase.auth.signOut();
+    await supabase.auth.signInAnonymously();
+    router.replace('/');
+  }
+
+  function askToDelete() {
+    const message = 'This permanently deletes your meals, photos, workouts, coach chats, goal and WHOOP connection. It cannot be undone.';
+    if (Platform.OS === 'web') return setConfirming(true);
+    Alert.alert('Delete account and all data?', message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete everything', style: 'destructive', onPress: deleteAccount },
+    ]);
+  }
+
   return (
     <Card style={{ gap: 8 }}>
       <Overline>Account</Overline>
@@ -157,6 +205,18 @@ function AccountCard() {
           Sign in with Apple arrives with the App Store build. Your guest data will move across then.
         </Text>
       ) : null}
+      {confirming ? (
+        <Text style={[words(500), styles.note, { color: colors.recoveryMid }]}>
+          This permanently deletes your meals, photos, workouts, coach chats, goal and WHOOP connection. Tap again to confirm.
+        </Text>
+      ) : null}
+      <Button
+        label={confirming ? 'Yes, delete everything' : 'Delete account and data'}
+        kind="danger"
+        busy={deleting}
+        onPress={confirming ? deleteAccount : askToDelete}
+      />
+      {deleteError ? <Text style={[words(500), styles.note, { color: colors.recoveryMid }]}>{deleteError}</Text> : null}
     </Card>
   );
 }
@@ -201,8 +261,8 @@ export default function ProfileScreen() {
   return (
     <ComingSoon
       title="Profile"
-      phase="Build phases 3 to 5"
-      description="Goals, targets, Siri and privacy settings arrive as each piece is built."
+      phase="Coming with the App Store build"
+      description="Sign in with Apple, notification and Siri settings arrive with the App Store build."
       dismiss="back">
       <GoalCard />
       <WhoopCard />
@@ -218,6 +278,7 @@ const styles = StyleSheet.create({
   text: { flex: 1, fontSize: 15, color: colors.text },
   note: { fontSize: 13, lineHeight: 19, color: colors.muted },
   buttons: { flexDirection: 'row', gap: 10 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4 },
   button: { minHeight: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   half: { flex: 1 },
   buttonPrimary: { backgroundColor: colors.fuel },

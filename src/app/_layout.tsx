@@ -66,6 +66,7 @@ function App() {
         <Stack.Screen name="review" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="history" />
         <Stack.Screen name="share" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="targets" />
       </Stack>
     </>
   );

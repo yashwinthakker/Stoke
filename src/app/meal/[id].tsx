@@ -28,6 +28,7 @@ import {
   mealSlot,
   saveFavourite,
   saveMeal,
+  setMealTime,
   sumItems,
   toDraft,
   type FoodDraft,
@@ -143,6 +144,63 @@ function FoodCard({
   );
 }
 
+const STEPS_MIN = [-60, -15, 15, 60];
+
+function TimeEditor({
+  visible,
+  initial,
+  onSave,
+  onClose,
+}: {
+  visible: boolean;
+  initial: Date;
+  onSave: (d: Date) => void;
+  onClose: () => void;
+}) {
+  const [t, setT] = useState(initial);
+  const [openedAt] = useState(() => Date.now()); // the editor remounts each time it opens
+  const future = t.getTime() > openedAt + 5 * 60 * 1000;
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.sheetWrap}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close" />
+        <View style={styles.sheet}>
+          <Text style={[words(600), { fontSize: 18, color: colors.text }]}>When did you eat this?</Text>
+          <Text style={[numbers, { fontSize: 40, color: colors.text, textAlign: 'center' }]}>
+            {clock(t.toISOString())}
+          </Text>
+          <Text style={[words(400), { fontSize: 13, color: colors.muted, textAlign: 'center' }]}>
+            {mealSlot(t.toISOString())} · {t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {STEPS_MIN.map((m) => (
+              <Pressable
+                key={m}
+                style={[styles.button, styles.buttonGhost, { flex: 1, height: 44 }]}
+                onPress={() => setT((d) => new Date(d.getTime() + m * 60_000))}
+                accessibilityRole="button"
+                accessibilityLabel={`${m > 0 ? 'Later' : 'Earlier'} by ${Math.abs(m)} minutes`}>
+                <Text style={[words(600), { fontSize: 14, color: colors.text }]}>
+                  {m > 0 ? '+' : '−'}
+                  {Math.abs(m) === 60 ? '1 h' : `${Math.abs(m)} m`}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {future ? <Text style={[words(500), { fontSize: 13, color: colors.recoveryMid }]}>That time is in the future.</Text> : null}
+          <Pressable
+            style={[styles.button, styles.buttonPrimary, future && { opacity: 0.5 }]}
+            disabled={future}
+            onPress={() => onSave(t)}
+            accessibilityRole="button">
+            <Text style={[words(700), { color: colors.ink, fontSize: 16 }]}>Save time</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function NumberField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <View style={{ flex: 1, gap: 4 }}>
@@ -242,6 +300,7 @@ export default function MealReview() {
   const [saving, setSaving] = useState<'meal' | 'usual' | null>(null);
   const [editing, setEditing] = useState<{ key: string | null; food: FoodDraft; seq: number } | null>(null);
   const started = useRef(false);
+  const [editingTime, setEditingTime] = useState(false);
 
   const load = useCallback(async () => {
     const m = await getMeal(id);
@@ -313,14 +372,19 @@ export default function MealReview() {
         <Pressable style={styles.round} onPress={leave} accessibilityRole="button" accessibilityLabel="Back to Today">
           <Icon name="back" size={18} color={colors.text} strokeWidth={2.2} />
         </Pressable>
-        <View style={{ flex: 1, gap: 2 }}>
+        <Pressable
+          style={{ flex: 1, gap: 2 }}
+          onPress={() => meal && setEditingTime(true)}
+          disabled={!meal}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}. Change the time`}>
           <Text style={[words(600), { fontSize: 20, color: colors.text }]} accessibilityRole="header">
-            {title}
+            {title} <Text style={[words(400), { fontSize: 13, color: colors.fuel }]}>edit</Text>
           </Text>
           <Text style={[words(400), { fontSize: 12, color: colors.muted }]}>
             {status === 'reading' ? 'Reading your meal…' : `Estimated from ${source} · tap a food to fix it`}
           </Text>
-        </View>
+        </Pressable>
         {meal ? (
           <Pressable style={styles.round} onPress={confirmDelete} accessibilityRole="button" accessibilityLabel="Delete meal">
             <Icon name="trash" size={17} color={colors.muted} />
@@ -419,6 +483,24 @@ export default function MealReview() {
           </Pressable>
         </View>
       </View>
+
+      {meal ? (
+        <TimeEditor
+          key={editingTime ? 'open' : 'closed'}
+          visible={editingTime}
+          initial={new Date(meal.eaten_at)}
+          onClose={() => setEditingTime(false)}
+          onSave={async (d) => {
+            setEditingTime(false);
+            try {
+              await setMealTime(meal.id, d);
+              setMeal({ ...meal, eaten_at: d.toISOString(), day: d.toLocaleDateString('en-CA') });
+            } catch (err) {
+              setMessage(err instanceof Error ? err.message : String(err));
+            }
+          }}
+        />
+      ) : null}
 
       <FoodEditor
         key={editing ? String(editing.seq) : 'closed'}

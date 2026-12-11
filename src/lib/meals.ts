@@ -196,3 +196,12 @@ export async function loggingStreak(today = localToday()): Promise<number> {
   }
   return streak;
 }
+
+/** Moves a meal to another time (and to that time's calendar day on this phone). */
+export async function setMealTime(mealId: string, eatenAt: Date) {
+  const { error } = await supabase
+    .from('meals')
+    .update({ eaten_at: eatenAt.toISOString(), day: eatenAt.toLocaleDateString('en-CA') })
+    .eq('id', mealId);
+  if (error) throw new Error(error.message);
+}

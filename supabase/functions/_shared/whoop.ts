@@ -257,6 +257,14 @@ export async function syncUser(db: SupabaseClient, userId: string, days = 7) {
   if (byDay.size) {
     const { error } = await db.from('daily_health').upsert([...byDay.values()], { onConflict: 'user_id,day' });
     if (error) throw new Error(`Saving daily health failed: ${error.message}`);
+    // Days WHOOP no longer has (a deleted sleep or recovery) are removed, within the synced window only.
+    const days = [...byDay.keys()].sort();
+    await db
+      .from('daily_health')
+      .delete()
+      .eq('user_id', userId)
+      .gte('day', days[0])
+      .not('day', 'in', `(${days.join(',')})`);
   }
 
   const workoutRows = workouts.map((w) => {
@@ -287,6 +295,13 @@ export async function syncUser(db: SupabaseClient, userId: string, days = 7) {
   if (workoutRows.length) {
     const { error } = await db.from('whoop_workouts').upsert(workoutRows, { onConflict: 'user_id,whoop_id' });
     if (error) throw new Error(`Saving workouts failed: ${error.message}`);
+  }
+  // Workouts deleted in WHOOP since the start of the window are removed here too.
+  {
+    const keep = workoutRows.map((w) => w.whoop_id);
+    let del = db.from('whoop_workouts').delete().eq('user_id', userId).gte('started_at', start);
+    if (keep.length) del = del.not('whoop_id', 'in', `(${keep.map((k) => `"${k}"`).join(',')})`);
+    await del;
   }
 
   await db.rpc('whoop_mark_synced', { p_user_id: userId, p_error: null });

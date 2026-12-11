@@ -32,13 +32,14 @@ import {
 } from '@/lib/training';
 import { colors, numbers, words } from '@/theme/tokens';
 
-type SetRow = { key: string; weight: string; reps: string };
+// `done`: sets from a suggested plan start as planned and only count once ticked.
+type SetRow = { key: string; weight: string; reps: string; done: boolean };
 type Block = { key: string; exerciseId: string; sets: SetRow[] };
 export type PlanItem = { exercise_id: string; sets: number; reps: number; weight_kg: number | null };
 
 let seq = 0;
 const k = () => `k${seq++}`;
-const blankSet = (from?: SetRow): SetRow => ({ key: k(), weight: from?.weight ?? '', reps: from?.reps ?? '' });
+const blankSet = (from?: SetRow): SetRow => ({ key: k(), weight: from?.weight ?? '', reps: from?.reps ?? '', done: true });
 
 function lastTime(exerciseId: string, sessions: Session[], skipId?: string): string | null {
   for (const s of sessions) {
@@ -142,7 +143,7 @@ export default function WorkoutScreen() {
         const map = new Map<string, Block>();
         for (const s of [...existing.gym_sets].sort((a, b) => a.set_number - b.set_number)) {
           const b = map.get(s.exercise_id) ?? { key: k(), exerciseId: s.exercise_id, sets: [] };
-          b.sets.push({ key: k(), weight: s.weight_kg ? String(s.weight_kg) : '', reps: s.reps ? String(s.reps) : '' });
+          b.sets.push({ key: k(), weight: s.weight_kg ? String(s.weight_kg) : '', reps: s.reps ? String(s.reps) : '', done: true });
           map.set(s.exercise_id, b);
         }
         setBlocks([...map.values()]);
@@ -159,6 +160,7 @@ export default function WorkoutScreen() {
                   key: k(),
                   weight: p.weight_kg ? String(p.weight_kg) : '',
                   reps: String(p.reps),
+                  done: false,
                 })),
               })),
           );
@@ -177,7 +179,8 @@ export default function WorkoutScreen() {
   }, [id, isNew, plan]);
 
   const byId = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
-  const setCount = blocks.reduce((n, b) => n + b.sets.filter((s) => Number(s.reps) > 0).length, 0);
+  const setCount = blocks.reduce((n, b) => n + b.sets.filter((s) => s.done && Number(s.reps) > 0).length, 0);
+  const planned = blocks.reduce((n, b) => n + b.sets.filter((s) => !s.done).length, 0);
 
   const updateSet = (bk: string, sk: string, patch: Partial<SetRow>) =>
     setBlocks((bs) => bs.map((b) => (b.key !== bk ? b : { ...b, sets: b.sets.map((s) => (s.key === sk ? { ...s, ...patch } : s)) })));
@@ -191,7 +194,7 @@ export default function WorkoutScreen() {
       let n = 0;
       const sets: GymSet[] = blocks.flatMap((b) =>
         b.sets
-          .filter((s) => Number(s.reps) > 0)
+          .filter((s) => s.done && Number(s.reps) > 0)
           .map((s) => ({
             exercise_id: b.exerciseId,
             set_number: ++n,
@@ -271,7 +274,8 @@ export default function WorkoutScreen() {
                 <Text style={[words(500), styles.colHead, { width: 34 }]}>Set</Text>
                 <Text style={[words(500), styles.colHead, { flex: 1 }]}>{ex?.is_bodyweight ? 'Extra kg' : 'kg'}</Text>
                 <Text style={[words(500), styles.colHead, { flex: 1 }]}>Reps</Text>
-                <View style={{ width: 28 }} />
+                <Text style={[words(500), styles.colHead, { width: 36, textAlign: 'center' }]}>Done</Text>
+                <View style={{ width: 22 }} />
               </View>
               {b.sets.map((s, i) => (
                 <View key={s.key} style={styles.setRow}>
@@ -295,7 +299,15 @@ export default function WorkoutScreen() {
                     accessibilityLabel={`Set ${i + 1} reps`}
                   />
                   <Pressable
-                    style={{ width: 28, alignItems: 'center' }}
+                    style={[styles.tick, s.done && styles.tickOn]}
+                    onPress={() => updateSet(b.key, s.key, { done: !s.done })}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: s.done }}
+                    accessibilityLabel={`Set ${i + 1} done`}>
+                    {s.done ? <Text style={[words(700), { fontSize: 14, color: colors.ink }]}>✓</Text> : null}
+                  </Pressable>
+                  <Pressable
+                    style={{ width: 22, alignItems: 'center' }}
                     onPress={() =>
                       setBlocks((bs) => bs.map((x) => (x.key === b.key ? { ...x, sets: x.sets.filter((y) => y.key !== s.key) } : x)))
                     }
@@ -328,7 +340,7 @@ export default function WorkoutScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
         <View style={styles.rowBetween}>
-          <Overline>Sets logged</Overline>
+          <Overline>{planned ? `Sets done · ${planned} planned` : 'Sets done'}</Overline>
           <Text style={[numbers, { fontSize: 22, color: colors.text }]}>{setCount}</Text>
         </View>
         <Pressable
@@ -398,6 +410,16 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   addSet: { alignSelf: 'flex-start', paddingVertical: 6 },
+  tick: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tickOn: { backgroundColor: colors.fuel, borderColor: colors.fuel },
   addExercise: {
     borderWidth: 1,
     borderStyle: 'dashed',
