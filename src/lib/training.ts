@@ -6,8 +6,10 @@
 // - Load fades with a 36-hour half-life, so a hard session is mostly gone in 3-4 days.
 //   Low WHOOP recovery slows the fade a little; high recovery speeds it up.
 // - It is scored against your own hardest recent session for that muscle (at least a
-//   standard reference), so 100 means "as loaded as your hardest day".
+//   per-muscle reference: 2,500 kg·reps for big muscles, 1,200 medium, 700 small),
+//   so 100 means "as loaded as your hardest day".
 // It is an estimate from what you log, not a measurement of muscle damage.
+import { MUSCLES, muscleDef } from '@/lib/muscles';
 import { supabase } from '@/lib/supabase';
 import { localToday } from '@/lib/whoop';
 
@@ -31,28 +33,9 @@ export type Session = {
   gym_sets: GymSet[];
 };
 
-export const MUSCLES: { id: string; label: string }[] = [
-  { id: 'chest', label: 'Chest' },
-  { id: 'front_delts', label: 'Front shoulders' },
-  { id: 'side_delts', label: 'Side shoulders' },
-  { id: 'rear_delts', label: 'Rear shoulders' },
-  { id: 'biceps', label: 'Biceps' },
-  { id: 'triceps', label: 'Triceps' },
-  { id: 'forearms', label: 'Forearms' },
-  { id: 'upper_back', label: 'Upper back' },
-  { id: 'lats', label: 'Lats' },
-  { id: 'lower_back', label: 'Lower back' },
-  { id: 'core', label: 'Core' },
-  { id: 'glutes', label: 'Glutes' },
-  { id: 'quads', label: 'Quads' },
-  { id: 'hamstrings', label: 'Hamstrings' },
-  { id: 'calves', label: 'Calves' },
-];
-
-export const muscleLabel = (id: string) => MUSCLES.find((m) => m.id === id)?.label ?? id;
+export { MUSCLES, muscleLabel } from '@/lib/muscles';
 
 const HALF_LIFE_HOURS = 36;
-const REFERENCE_LOAD = 2500; // kg x reps that counts as a hard day for a muscle, before personalising
 
 /** Estimated one-rep max (Epley). Only meaningful for 1-12 reps. */
 export function e1rm(weight: number, reps: number): number {
@@ -109,7 +92,8 @@ export function muscleLoadIndex(
   }
   const index: Record<string, number> = {};
   for (const { id } of MUSCLES) {
-    const ref = Math.max(REFERENCE_LOAD, hardest[id] ?? 0);
+    // Per-muscle reference (bigger muscles move more), personalised by your hardest session.
+    const ref = Math.max(muscleDef(id)?.reference ?? 1200, hardest[id] ?? 0);
     index[id] = Math.min(100, Math.round((100 * (remaining[id] ?? 0)) / ref));
   }
   return index;
@@ -360,4 +344,85 @@ export async function suggestWorkout(load: Record<string, number>, history: stri
     throw new Error(body?.error ?? 'Could not plan a session right now.');
   }
   return data.plan as Plan;
+}
+
+// ---------------------------------------------------------------------------
+// One muscle in detail (3D body)
+// ---------------------------------------------------------------------------
+
+/** That muscle's load index at 9pm on each of the last `days` days (today: right now), oldest first. */
+export function muscleLoadHistory(
+  muscle: string,
+  sessions: Session[],
+  exercises: Map<string, Exercise>,
+  bodyWeightKg: number | null,
+  days = 28,
+  now = Date.now(),
+): { day: string; load: number }[] {
+  const out: { day: string; load: number }[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now - i * 86_400_000);
+    if (i > 0) d.setHours(21, 0, 0, 0);
+    const t = d.getTime();
+    const before = sessions.filter((s) => Date.parse(s.started_at) <= t);
+    out.push({ day: d.toLocaleDateString('en-CA'), load: muscleLoadIndex(before, exercises, bodyWeightKg, null, t)[muscle] ?? 0 });
+  }
+  return out;
+}
+
+/** Hours until a muscle drops below the "working" line (35), at the current fade rate. */
+export function hoursUntilFresh(index: number, recoveryPct: number | null): number {
+  if (index < 35) return 0;
+  const recoveryFactor = recoveryPct == null ? 1 : 0.65 + (recoveryPct / 100) * 0.5;
+  return (36 / recoveryFactor) * Math.log2(index / 34);
+}
+
+/** Exercises in the last `days` days that worked this muscle, most sets first. */
+export function recentExercisesFor(muscle: string, sessions: Session[], exercises: Map<string, Exercise>, days = 14, now = Date.now()) {
+  const counts = new Map<string, { name: string; sets: number; primary: boolean }>();
+  for (const s of sessions) {
+    if (now - Date.parse(s.started_at) > days * 86_400_000) continue;
+    for (const set of s.gym_sets) {
+      const ex = exercises.get(set.exercise_id);
+      if (!ex) continue;
+      const primary = ex.primary_muscles.includes(muscle);
+      if (!primary && !ex.secondary_muscles.includes(muscle)) continue;
+      const c = counts.get(ex.id) ?? { name: ex.name, sets: 0, primary };
+      c.sets += 1;
+      counts.set(ex.id, c);
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.sets - a.sets);
+}
+
+// ---------------------------------------------------------------------------
+// Trainer view: weekly sets per muscle, and which exercises build each muscle
+// ---------------------------------------------------------------------------
+
+/** Hard sets a muscle got in the last 7 days: a set counts 1 when it's a main muscle, 0.5 when it helps. */
+export function weeklySets(muscle: string, sessions: Session[], exercises: Map<string, Exercise>, now = Date.now()): number {
+  let sets = 0;
+  for (const s of sessions) {
+    if (now - Date.parse(s.started_at) > 7 * 86_400_000) continue;
+    for (const set of s.gym_sets) {
+      const ex = exercises.get(set.exercise_id);
+      if (!ex || !set.reps) continue;
+      if (ex.primary_muscles.includes(muscle)) sets += 1;
+      else if (ex.secondary_muscles.includes(muscle)) sets += 0.5;
+    }
+  }
+  return Math.round(sets * 2) / 2;
+}
+
+/** Common guideline: about 10 to 20 hard sets a week per muscle for growth (fewer for small helper muscles). */
+export function setTarget(muscle: string): [number, number] {
+  const small = ['serratus', 'brachioradialis', 'forearm_flexors', 'forearm_extensors', 'soleus', 'tibialis', 'glutes_med', 'adductors'];
+  return small.includes(muscle) ? [4, 10] : [10, 20];
+}
+
+/** Exercises where this is a main muscle, most targeted first (fewest other main muscles). */
+export function exercisesThatBuild(muscle: string, exercises: Exercise[]): Exercise[] {
+  return exercises
+    .filter((e) => e.primary_muscles.includes(muscle))
+    .sort((a, b) => a.primary_muscles.length - b.primary_muscles.length || a.name.localeCompare(b.name));
 }
