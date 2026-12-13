@@ -105,7 +105,7 @@ export default function LogScreen() {
           ) : (
             <View style={styles.center}>
               <Text style={[words(600), styles.big]}>Snap your plate</Text>
-              <Text style={[words(400), styles.hint]}>Fuel needs the camera to read meals from a photo.</Text>
+              <Text style={[words(400), styles.hint]}>Stoke needs the camera to read meals from a photo.</Text>
               <Pressable style={styles.allow} onPress={requestPermission} accessibilityRole="button">
                 <Text style={[words(600), { color: colors.ink, fontSize: 15 }]}>Allow camera</Text>
               </Pressable>

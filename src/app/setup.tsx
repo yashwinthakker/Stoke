@@ -240,7 +240,7 @@ export default function Setup() {
           <>
             <Text style={[words(700), styles.title]}>Your daily targets</Text>
             <Text style={[words(400), styles.sub]}>
-              On hard training days Fuel adds a strain bonus on top. These update as WHOOP learns how much you burn.
+              On hard training days Stoke adds a strain bonus on top. These update as WHOOP learns how much you burn.
             </Text>
             <View style={styles.targets}>
               <View style={styles.tile}>
@@ -261,7 +261,7 @@ export default function Setup() {
               </View>
             </View>
             <Text style={[words(400), styles.sub, { fontSize: 13 }]}>
-              Fuel is a wellness coach, not medical advice. If you have a medical condition, are pregnant, or have a
+              Stoke is a wellness coach, not medical advice. If you have a medical condition, are pregnant, or have a
               history of disordered eating, check targets with a doctor or dietitian.
             </Text>
           </>

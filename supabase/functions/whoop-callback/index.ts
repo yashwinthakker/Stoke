@@ -11,19 +11,19 @@ function backTo(returnUrl: string, status: string): Response {
 function page(message: string, status = 400): Response {
   const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="font-family:-apple-system,system-ui,sans-serif;background:#08090B;color:#F5F7FA;padding:48px 24px;text-align:center">
-<h2>Fuel</h2><p style="color:#9AA3AF">${message}</p></body>`;
+<h2>Stoke</h2><p style="color:#9AA3AF">${message}</p></body>`;
   return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 Deno.serve(async (req) => {
   const params = new URL(req.url).searchParams;
   const state = params.get('state');
-  if (!state) return page('This link is missing information. Go back to Fuel and tap Connect WHOOP again.');
+  if (!state) return page('This link is missing information. Go back to Stoke and tap Connect WHOOP again.');
 
   const db = admin();
   const { data, error } = await db.rpc('whoop_take_state', { p_state: state });
   const found = (data as { user_id: string; return_url: string }[] | null)?.[0];
-  if (error || !found) return page('This sign-in link has expired. Go back to Fuel and tap Connect WHOOP again.');
+  if (error || !found) return page('This sign-in link has expired. Go back to Stoke and tap Connect WHOOP again.');
 
   if (params.get('error')) return backTo(found.return_url, 'denied');
   const code = params.get('code');

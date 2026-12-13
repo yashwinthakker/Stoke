@@ -11,7 +11,7 @@ const MODEL = 'claude-haiku-5-5';
 const PRICE = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 };
 const DAILY_AI_CALLS_PER_USER = 60;
 
-const SYSTEM = `You are the strength coach in Fuel, a training and nutrition app that works with WHOOP. Plan one gym session for today.
+const SYSTEM = `You are the strength coach in Stoke, a training and nutrition app that works with WHOOP. Plan one gym session for today.
 
 You get: the person's goal and body weight, WHOOP recovery and strain, a Muscle Load Index per muscle (0 fresh to 100 as loaded as their hardest day), their recent sets, and the exercise catalogue with ids.
 

@@ -12,7 +12,7 @@ const DAILY_AI_CALLS_PER_USER = 60;
 const MAX_MESSAGE_CHARS = 1500;
 
 // Fixed instructions, identical on every call so they can be cached.
-const SYSTEM = `You are Fuel's coach: a sports nutritionist and strength coach in one, inside a food and training app that works with WHOOP.
+const SYSTEM = `You are Stoke's coach: a sports nutritionist and strength coach in one, inside a food and training app that works with WHOOP.
 
 Each message comes with a DATA block: the person's profile, targets, what they have eaten today, their WHOOP numbers and their recent training. It is the only source of facts about them.
 

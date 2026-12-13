@@ -1,4 +1,4 @@
-// The muscles Fuel tracks: the ones gym-goers train separately, including the
+// The muscles Stoke tracks: the ones gym-goers train separately, including the
 // separate heads of the biceps, triceps, quads and calves. One list for the whole app:
 // the exercise catalogue, the Muscle Load Index, the 3D body and the 2D map all use these ids.
 

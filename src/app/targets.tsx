@@ -83,7 +83,7 @@ function TargetsForm({ initial }: { initial: Targets }) {
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Text style={[words(400), styles.note]}>
           {profile?.targets_manual
-            ? 'You set these by hand. Fuel keeps them until you switch back to the recommended targets.'
+            ? 'You set these by hand. Stoke keeps them until you switch back to the recommended targets.'
             : 'These are recommended from your goal and WHOOP. Change any number to set your own; the strain bonus still applies on hard days.'}
         </Text>
         <Field label="Calories" value={kcal} onChange={setKcal} unit="kcal" color={colors.text} />
@@ -96,7 +96,7 @@ function TargetsForm({ initial }: { initial: Targets }) {
         </Text>
         {tooLow ? (
           <Text style={[words(500), styles.note, { color: colors.recoveryMid }]}>
-            For safety, Fuel won&apos;t set a target below {FLOOR.toLocaleString('en-US')} kcal.
+            For safety, Stoke won&apos;t set a target below {FLOOR.toLocaleString('en-US')} kcal.
           </Text>
         ) : null}
         {error ? <Text style={[words(500), { color: colors.recoveryMid }]}>{error}</Text> : null}

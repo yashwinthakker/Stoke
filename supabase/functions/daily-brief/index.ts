@@ -24,7 +24,7 @@ const RULES = `Rules:
 - Wellness coaching, not medical advice.`;
 
 const PROMPTS = {
-  morning_plan: `You are Fuel's coach (sports nutritionist and strength coach). Write this morning's plan for the person, based on last night's WHOOP recovery and sleep, their goal and targets, recent training and muscle load in DATA.
+  morning_plan: `You are Stoke's coach (sports nutritionist and strength coach). Write this morning's plan for the person, based on last night's WHOOP recovery and sleep, their goal and targets, recent training and muscle load in DATA.
 
 Write three short sentences, each 20 words or fewer (it is read on a phone at a glance):
 - headline: tie today's recovery to what kind of day it should be (e.g. "Recovery is 68%, so a hard session is a go."). Mention the recovery % if DATA has it for today; if not, say so in a few words.
@@ -32,7 +32,7 @@ Write three short sentences, each 20 words or fewer (it is read on a phone at a 
 - training: what to train today, or rest, consistent with recovery and recent sessions.
 
 ${RULES}`,
-  day_review: `You are Fuel's coach, writing tonight's day review as a nutritionist and a trainer together, based on DATA (today's meals and totals against targets, WHOOP strain and recovery, today's training).
+  day_review: `You are Stoke's coach, writing tonight's day review as a nutritionist and a trainer together, based on DATA (today's meals and totals against targets, WHOOP strain and recovery, today's training).
 
 Write four short sentences, each under 25 words:
 - nutrition_good: one specific thing that went well with food today.

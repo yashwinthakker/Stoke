@@ -1,14 +1,23 @@
 {
   "expo": {
-    "name": "Fuel",
-    "slug": "fuel-app",
+    "name": "Stoke",
+    "slug": "stoke",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "fuelapp",
+    "scheme": "stoke",
     "userInterfaceStyle": "dark",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.stokecoach.app",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSCameraUsageDescription": "Stoke uses the camera to read your meals from a photo.",
+        "NSPhotoLibraryUsageDescription": "Stoke reads a meal photo you pick so it can estimate the nutrition."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +26,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.stokecoach.app"
     },
     "web": {
       "output": "single",
@@ -41,6 +51,17 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "backgroundColor": "#08090B"
+    "backgroundColor": "#08090B",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "72136dee-9acf-48f5-aa4a-74ae76da84e0"
+      }
+    },
+    "owner": "yashwin211"
   }
 }

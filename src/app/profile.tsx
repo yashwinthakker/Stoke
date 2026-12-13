@@ -105,7 +105,7 @@ function WhoopCard() {
       ) : (
         <>
           <Text style={[words(400), styles.note]}>
-            Connect WHOOP so Fuel can use your recovery, strain, sleep and calories burned. Fuel only reads your data;
+            Connect WHOOP so Stoke can use your recovery, strain, sleep and calories burned. Stoke only reads your data;
             it never changes anything in WHOOP.
           </Text>
           <Button label="Connect WHOOP" onPress={connect} busy={busy === 'connecting'} disabled={!!busy} />

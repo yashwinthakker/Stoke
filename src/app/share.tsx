@@ -97,7 +97,7 @@ export default function ShareScreen() {
             <View style={{ width: CARD_W, height: CARD_H, transform: [{ scale }], transformOrigin: 'top left' }}>
               <View ref={card} collapsable={false} style={styles.card}>
                 <View style={styles.rowBetween}>
-                  <Text style={[words(700), { fontSize: 15, letterSpacing: -0.2, color: colors.text }]}>Fuel</Text>
+                  <Text style={[words(700), { fontSize: 15, letterSpacing: -0.2, color: colors.text }]}>Stoke</Text>
                   <Over>{dayLabel(day)}</Over>
                 </View>
 

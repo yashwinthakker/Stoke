@@ -1,6 +1,6 @@
 // POST   → starts "Connect WHOOP": returns the WHOOP sign-in page address for the app to open.
 // DELETE → disconnects WHOOP: tells WHOOP to revoke access and deletes the stored tokens.
-// Both need a signed-in Fuel user.
+// Both need a signed-in Stoke user.
 import {
   accessTokenFor,
   admin,
@@ -16,7 +16,7 @@ import {
 
 // Where WHOOP may send people back to: the app itself, Expo Go while developing,
 // or the local web preview. Anything else is refused.
-const ALLOWED_RETURN = [/^fuelapp:\/\//, /^exps?:\/\//, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//];
+const ALLOWED_RETURN = [/^stoke:\/\//, /^exps?:\/\//, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//];
 
 function newState(): string {
   // WHOOP requires an 8-character state. It is single-use and expires after 10 minutes.

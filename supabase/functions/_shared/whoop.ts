@@ -31,7 +31,7 @@ export function admin(): SupabaseClient {
   });
 }
 
-/** The signed-in Fuel user making this request, or null. */
+/** The signed-in Stoke user making this request, or null. */
 export async function userFromRequest(req: Request): Promise<string | null> {
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return null;
