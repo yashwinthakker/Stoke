@@ -89,7 +89,8 @@ function MuscleCard({
   weight: number | null;
   recovery: number | null;
 }) {
-  const shape = MUSCLE_SHAPES.find((m) => m.id === muscle)!;
+  const shape = MUSCLE_SHAPES.find((m) => m.id === muscle);
+  if (!shape) return null;
   const idx = load[muscle] ?? 0;
   const st = status(idx);
   const series = muscleLoadHistory(muscle, sessions, byId, weight, 28);

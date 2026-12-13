@@ -5,6 +5,8 @@
 // The 3D scene shared by the phone and web versions: the base figure, the muscles with a
 // fibre texture (red in Anatomy view, coloured by load in Load view), gentle animation
 // toward the chosen view, and taps on muscles.
+import './polyfill';
+
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef, type MutableRefObject } from 'react';
 import { DataTexture, RepeatWrapping, RGBAFormat, type Group, type Texture } from 'three';
