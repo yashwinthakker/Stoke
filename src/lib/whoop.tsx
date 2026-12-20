@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState } from 'react-native';
 
 import { useSession } from '@/lib/session';
+import { useProfile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 
 export type DailyHealth = {
@@ -59,6 +60,7 @@ async function errorText(error: unknown): Promise<string> {
 
 export function WhoopProvider({ children }: { children: ReactNode }) {
   const { session } = useSession();
+  const { update } = useProfile();
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<Status | null>(null);
   const [checked, setChecked] = useState(false);
@@ -110,9 +112,10 @@ export function WhoopProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       setMessage(`Couldn't start WHOOP sign-in: ${err instanceof Error ? err.message : String(err)}`);
     }
-    await load();
+    // Connected: Stoke now uses WHOOP's data (not Apple Health's) everywhere.
+    if (await load()) await update({ health_source: 'whoop' }).catch(() => {});
     setBusy(null);
-  }, [load]);
+  }, [load, update]);
 
   const disconnect = useCallback(async () => {
     setBusy('disconnecting');

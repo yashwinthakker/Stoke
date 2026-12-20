@@ -102,8 +102,11 @@ function App() {
   // (The web preview and Expo Go can't connect Apple Health, so they skip this while developing.)
   // Only a definite "never connected" locks the app: a failed check never does, and someone who
   // connected WHOOP before (and was disconnected) gets a reconnect card on Today instead.
-  const connected = !!profile.health_connected_at || !!whoop.status;
-  if (!connected && whoop.checked && !(__DEV__ && !health.available)) {
+  // Connected means the source they chose: WHOOP (a connection on record, even if it needs
+  // reconnecting) or Apple Health.
+  const connected = profile.health_source === 'whoop' ? !!whoop.status : !!profile.health_connected_at;
+  const known = profile.health_source === 'whoop' ? whoop.checked : true;
+  if (!connected && known && !(__DEV__ && !health.available)) {
     return (
       <>
         <StatusBar style="light" />

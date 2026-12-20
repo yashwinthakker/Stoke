@@ -213,9 +213,10 @@ export function Setup({
   const { profile, body: saved, save, update, targets: savedTargets } = useProfile();
   const health = useHealth();
   const whoop = useWhoop();
-  const { chosenSource, chooseSource, signOut } = useSession();
+  const { signOut } = useSession();
+  // First time, nothing is chosen yet (the profile's default isn't a choice); later, the saved one.
   const [source, setSource] = useState<DataSource | null>(
-    chosenSource ?? (profile?.health_source as DataSource | null) ?? null,
+    profile?.onboarded_at && profile.health_source !== 'none' ? (profile.health_source as DataSource) : null,
   );
   const whoopConnected = !!whoop.status?.connected;
   const sourceConnected = source === 'whoop' ? whoopConnected : source === 'apple' ? health.connected : false;
@@ -855,9 +856,7 @@ export function Setup({
         {step === 'connect' && source && !sourceConnected ? (
           <Pressable
             onPress={() => {
-              const other: DataSource = source === 'apple' ? 'whoop' : 'apple';
-              setSource(other);
-              chooseSource(other);
+              setSource(source === 'apple' ? 'whoop' : 'apple');
             }}
             style={styles.swap}
             accessibilityRole="button">

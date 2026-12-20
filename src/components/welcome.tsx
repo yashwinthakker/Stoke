@@ -83,7 +83,7 @@ function useFill(to: number) {
 
 export function Welcome() {
   const insets = useSafeAreaInsets();
-  const { signInWithApple, continueAsGuest, error, chosenSource, chooseSource } = useSession();
+  const { signInWithApple, continueAsGuest, error } = useSession();
   const [appleReady, setAppleReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const eaten = useFill(1380);
@@ -100,7 +100,6 @@ export function Welcome() {
     await fn();
     setBusy(false);
   };
-  const chosen = SOURCES.find((s) => s.key === chosenSource);
 
   return (
     <View style={[styles.page, { paddingTop: insets.top + 32, paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
@@ -111,7 +110,7 @@ export function Welcome() {
 
       <View style={{ gap: 12, marginTop: 28 }}>
         <Text style={[words(700), styles.headline]}>Food that keeps up with your training.</Text>
-        {chosen ? <Text style={[words(400), styles.lead]}>{`Sign in, then connect ${chosen.name}.`}</Text> : null}
+        <Text style={[words(400), styles.lead]}>Sign in, then connect WHOOP or Apple Health.</Text>
       </View>
 
       {/* The hero: today's fuel, filling once from E towards F. */}
@@ -119,48 +118,35 @@ export function Welcome() {
         <FuelGauge left={2180 - eaten} target={2180} size={230} value="2,180" caption="+160 for training" />
       </View>
 
-      {!chosen ? (
-        <View style={{ gap: 12 }}>
-          {SOURCES.map((s) => (
-            <SourceCard key={s.key} source={s.key} onPress={() => chooseSource(s.key)} />
-          ))}
-          <Text style={[words(400), styles.small]}>Stoke only reads your data and never sells it.</Text>
-        </View>
-      ) : (
-        <View style={{ gap: 12 }}>
-          <SourceCard source={chosen.key} onPress={() => chooseSource(null)} selected />
-          {busy ? <ActivityIndicator color={colors.ember} /> : null}
-          {appleReady ? (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-              cornerRadius={radius.button}
-              style={styles.apple}
-              onPress={() => run(signInWithApple)}
-            />
-          ) : null}
-          {GUEST_ALLOWED ? (
-            <Pressable
-              onPress={() => run(continueAsGuest)}
-              style={appleReady ? styles.guestLink : styles.guestButton}
-              accessibilityRole="button">
-              <Text
-                style={[words(600), { fontSize: appleReady ? 14 : 17, color: appleReady ? colors.muted : colors.ink }]}>
-                {appleReady ? 'Continue as guest (testing only)' : 'Continue as guest'}
-              </Text>
-            </Pressable>
-          ) : null}
-          {!appleReady && !GUEST_ALLOWED ? (
-            <Text style={[words(400), styles.small]}>Sign in with Apple isn&apos;t available on this device.</Text>
-          ) : null}
-          {error ? <Text style={[words(500), styles.error]}>{error}</Text> : null}
-          <Pressable onPress={() => chooseSource(null)} style={styles.back} accessibilityRole="button">
-            <Text style={[words(600), { fontSize: 15, color: colors.muted }]}>
-              {`Use ${chosen.key === 'apple' ? 'WHOOP' : 'Apple Health'} instead`}
+      {/* Your Stoke account first; the data source is chosen and connected right after. */}
+      <View style={{ gap: 12 }}>
+        {busy ? <ActivityIndicator color={colors.ember} /> : null}
+        {appleReady ? (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+            cornerRadius={radius.button}
+            style={styles.apple}
+            onPress={() => run(signInWithApple)}
+          />
+        ) : null}
+        {GUEST_ALLOWED ? (
+          <Pressable
+            onPress={() => run(continueAsGuest)}
+            style={appleReady ? styles.guestLink : styles.guestButton}
+            accessibilityRole="button">
+            <Text
+              style={[words(600), { fontSize: appleReady ? 14 : 17, color: appleReady ? colors.muted : colors.ink }]}>
+              {appleReady ? 'Continue as guest (testing only)' : 'Continue as guest'}
             </Text>
           </Pressable>
-        </View>
-      )}
+        ) : null}
+        {!appleReady && !GUEST_ALLOWED ? (
+          <Text style={[words(400), styles.small]}>Sign in with Apple isn&apos;t available on this device.</Text>
+        ) : null}
+        {error ? <Text style={[words(500), styles.error]}>{error}</Text> : null}
+        <Text style={[words(400), styles.small]}>Stoke only reads your data and never sells it.</Text>
+      </View>
     </View>
   );
 }

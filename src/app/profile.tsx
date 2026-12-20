@@ -75,6 +75,47 @@ function StatusLine({ color, text }: { color: string; text: string }) {
   );
 }
 
+/** Which source Stoke uses. Picking one that isn't connected yet connects it first. */
+function SourceSwitch() {
+  const { profile, update } = useProfile();
+  const health = useHealth();
+  const whoop = useWhoop();
+  const current = profile?.health_source === 'whoop' ? 'whoop' : 'apple';
+  const pick = async (to: 'apple' | 'whoop') => {
+    if (to === current) return;
+    if (to === 'whoop') {
+      if (whoop.status?.connected) await update({ health_source: 'whoop' });
+      else await whoop.connect(); // switches to WHOOP once connected
+    } else if (health.connected) await update({ health_source: 'apple' });
+    else await health.connect(); // switches to Apple Health once allowed
+  };
+  const busy = whoop.busy === 'connecting' || health.busy === 'connecting';
+  return (
+    <Card style={{ gap: 10 }}>
+      <Overline>Data from</Overline>
+      <View style={styles.sourceRow} accessibilityRole="radiogroup">
+        {(['apple', 'whoop'] as const).map((k) => {
+          const on = current === k;
+          return (
+            <Pressable
+              key={k}
+              onPress={() => pick(k)}
+              disabled={busy}
+              style={[styles.sourceOption, on && styles.sourceOn]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}>
+              <Text style={[words(600), { fontSize: 15, color: on ? colors.ink : colors.text }]}>
+                {k === 'apple' ? 'Apple Health' : 'WHOOP'}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={[words(400), styles.note]}>Stoke shows and uses only this one.</Text>
+    </Card>
+  );
+}
+
 function HealthCard() {
   const { available, connected, busy, lastSyncedAt, message, connect, sync } = useHealth();
   return (
@@ -343,6 +384,7 @@ export default function ProfileScreen() {
           <Text style={[words(400), { fontSize: 18, color: colors.muted }]}>›</Text>
         </Pressable>
       </Link>
+      <SourceSwitch />
       <SiriCard />
       <HealthCard />
       <WhoopCard />
@@ -353,6 +395,16 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  sourceRow: { flexDirection: 'row', gap: 8 },
+  sourceOption: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: colors.raised,
+  },
+  sourceOn: { backgroundColor: colors.ember },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   text: { flex: 1, fontSize: 15, color: colors.text },

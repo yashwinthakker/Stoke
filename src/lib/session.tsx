@@ -24,9 +24,6 @@ type SessionState = {
   signInWithApple: () => Promise<void>;
   continueAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
-  /** Where this person's body data comes from, picked on the welcome screen before signing in. */
-  chosenSource: DataSource | null;
-  chooseSource: (source: DataSource | null) => void;
 };
 
 export type DataSource = 'apple' | 'whoop';
@@ -37,7 +34,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [chosenSource, chooseSource] = useState<DataSource | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -108,8 +104,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         signInWithApple,
         continueAsGuest,
         signOut,
-        chosenSource,
-        chooseSource,
       }}>
       {children}
     </SessionContext.Provider>
