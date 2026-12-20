@@ -1,6 +1,6 @@
 // WHOOP sends the browser here after the person approves (or declines) access.
-// We swap the one-time code for tokens, store them encrypted, pull the last two
-// weeks of data, and send the person back to the app.
+// We swap the one-time code for tokens, store them encrypted, pull the last 30 days
+// of data, and send the person back to the app.
 import { admin, exchangeCode, saveTokens, syncUserOrRecord, whoopGet } from '../_shared/whoop.ts';
 
 function backTo(returnUrl: string, status: string): Response {
@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    await syncUserOrRecord(db, found.user_id, 14);
+    await syncUserOrRecord(db, found.user_id, 30); // a month of history on first connect
   } catch (err) {
     // Connected, but the first sync failed; the app shows the error and can retry.
     console.error('First WHOOP sync failed', err);
