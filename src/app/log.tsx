@@ -18,7 +18,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { Overline } from '@/components/ui';
-import { clock, favourites, logFavourite, logPhoto, logWords, mealSlot, sumItems, type Favourite } from '@/lib/meals';
+import { mealKey, slotOf, usualMeals, type UsualMeal } from '@/lib/habits';
+import {
+  clock,
+  favourites,
+  logAgain,
+  logFavourite,
+  logPhoto,
+  logWords,
+  mealSlot,
+  recentMeals,
+  sumItems,
+  type Favourite,
+} from '@/lib/meals';
 import { colors, numbers, words } from '@/theme/tokens';
 
 type Mode = 'photo' | 'voice' | 'text' | 'gym';
@@ -41,13 +53,23 @@ export default function LogScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [favs, setFavs] = useState<Favourite[]>([]);
+  const [learned, setLearned] = useState<UsualMeal[]>([]);
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const now = new Date().toISOString();
 
   useEffect(() => {
-    favourites().then(setFavs).catch(() => setFavs([]));
+    favourites()
+      .then(setFavs)
+      .catch(() => setFavs([]));
+    // Meals you've logged on 2+ days, ones usually eaten at this time of day first.
+    const slot = slotOf(new Date().getHours() * 60 + new Date().getMinutes());
+    recentMeals(21)
+      .then((meals) => setLearned(usualMeals(meals).sort((a, b) => Number(b.slot === slot) - Number(a.slot === slot))))
+      .catch(() => setLearned([]));
   }, []);
+  const saved = new Set(favs.map((f) => mealKey({ title: f.name, food_items: [] })));
+  const learnedOnly = learned.filter((u) => !saved.has(u.key)).slice(0, 6);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const open = (id: string) => router.replace({ pathname: '/meal/[id]', params: { id } });
@@ -92,8 +114,7 @@ export default function LogScreen() {
   }
 
   const usual = favs[0];
-  const shutterLabel =
-    mode === 'photo' ? 'Take photo' : mode === 'gym' ? 'Start a workout' : 'Log it';
+  const shutterLabel = mode === 'photo' ? 'Take photo' : mode === 'gym' ? 'Start a workout' : 'Log it';
 
   return (
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -118,7 +139,9 @@ export default function LogScreen() {
             <View style={styles.frame} pointerEvents="none">
               <Corner style={{ top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 10 }} />
               <Corner style={{ top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 10 }} />
-              <Corner style={{ bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 10 }} />
+              <Corner
+                style={{ bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 10 }}
+              />
               <Corner
                 style={{ bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 10 }}
               />
@@ -128,15 +151,21 @@ export default function LogScreen() {
         ) : null}
 
         {mode === 'voice' || mode === 'text' ? (
-          <ScrollView contentContainerStyle={[styles.textMode, { paddingTop: insets.top + 76 }]} keyboardShouldPersistTaps="handled">
-            <Overline color={mode === 'voice' ? colors.fuel : undefined}>
+          <ScrollView
+            contentContainerStyle={[styles.textMode, { paddingTop: insets.top + 76 }]}
+            keyboardShouldPersistTaps="handled">
+            <Overline>
               {mode === 'voice' ? 'Tap the mic on your keyboard and speak' : 'Type it like a message'}
             </Overline>
             <TextInput
               value={text}
               onChangeText={setText}
-              placeholder={mode === 'voice' ? 'Dal, two rotis with a bit of ghee, and a small salad' : 'Dal, 2 rotis with ghee, small salad'}
-              placeholderTextColor="#5C6470"
+              placeholder={
+                mode === 'voice'
+                  ? 'Dal, two rotis with a bit of ghee, and a small salad'
+                  : 'Dal, 2 rotis with ghee, small salad'
+              }
+              placeholderTextColor={colors.placeholder}
               multiline
               autoFocus
               style={[words(400), styles.input]}
@@ -160,8 +189,13 @@ export default function LogScreen() {
               accessibilityRole="button">
               <Text style={[words(600), { color: colors.ink, fontSize: 15 }]}>Start a workout</Text>
             </Pressable>
-            <Pressable onPress={() => router.replace('/plan')} accessibilityRole="button" style={{ paddingVertical: 8 }}>
-              <Text style={[words(600), { color: colors.fuel, fontSize: 14 }]}>Or get today&apos;s suggested session</Text>
+            <Pressable
+              onPress={() => router.replace('/plan')}
+              accessibilityRole="button"
+              style={{ paddingVertical: 8 }}>
+              <Text style={[words(600), { color: colors.fuel, fontSize: 14 }]}>
+                Or get today&apos;s suggested session
+              </Text>
             </Pressable>
           </View>
         ) : null}
@@ -173,7 +207,7 @@ export default function LogScreen() {
           </Pressable>
           <View style={styles.slot}>
             <Text style={[words(600), { fontSize: 13, color: colors.text }]}>
-              {mealSlot(now)} · {clock(now)}
+              {mealSlot(now)}, {clock(now)}
             </Text>
           </View>
           {mode === 'photo' ? (
@@ -252,9 +286,24 @@ export default function LogScreen() {
         </View>
 
         <View style={{ gap: 8 }}>
-          <Overline>Your usual meals · one tap</Overline>
-          {favs.length ? (
+          <Overline>Your usual meals, one tap</Overline>
+          {favs.length || learnedOnly.length ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {learnedOnly.map((u) => (
+                <Pressable
+                  key={`learned-${u.key}`}
+                  style={styles.chip}
+                  disabled={busy}
+                  onPress={() => run(() => logAgain(u.name, u.items))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Log ${u.name} again, logged on ${u.days} days`}>
+                  <Text style={[words(600), { fontSize: 13, color: colors.text }]}>{u.name}</Text>
+                  <Text style={[numbers, { fontSize: 14, color: colors.muted }]}>
+                    {u.kcal} kcal,{' '}
+                    <Text style={[words(500), { fontSize: 12, color: colors.fuel }]}>{u.days}× lately</Text>
+                  </Text>
+                </Pressable>
+              ))}
               {favs.map((f) => (
                 <Pressable
                   key={f.id}
@@ -272,7 +321,8 @@ export default function LogScreen() {
             </ScrollView>
           ) : (
             <Text style={[words(400), styles.hint, { textAlign: 'left' }]}>
-              Tap “Save as usual” when reviewing a meal and it appears here.
+              Meals you log on 2 or more days appear here by themselves. You can also tap “Save as usual” when reviewing
+              a meal.
             </Text>
           )}
         </View>
@@ -287,7 +337,13 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 32 },
   big: { fontSize: 22, color: colors.text, textAlign: 'center' },
   hint: { fontSize: 13, lineHeight: 19, color: colors.muted, textAlign: 'center' },
-  allow: { backgroundColor: colors.fuel, borderRadius: 24, height: 48, paddingHorizontal: 24, justifyContent: 'center' },
+  allow: {
+    backgroundColor: colors.fuel,
+    borderRadius: 24,
+    height: 48,
+    paddingHorizontal: 24,
+    justifyContent: 'center',
+  },
   frame: { position: 'absolute', alignSelf: 'center', top: '18%', width: 280, height: 300 },
   corner: { position: 'absolute', width: 34, height: 34, borderColor: colors.fuel },
   caption: { position: 'absolute', bottom: 22, alignSelf: 'center', fontSize: 13, color: colors.text },
@@ -304,7 +360,14 @@ const styles = StyleSheet.create({
     color: colors.text,
     textAlignVertical: 'top',
   },
-  topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  topBar: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   roundButton: {
     width: 40,
     height: 40,
@@ -335,7 +398,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.hairline,
   },
-  segment: { flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center', minHeight: 34, justifyContent: 'center' },
+  segment: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    minHeight: 34,
+    justifyContent: 'center',
+  },
   segmentOn: { backgroundColor: colors.text },
   actions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12 },
   square: {
@@ -348,8 +418,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' },
-  shutterInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.fuel, alignItems: 'center', justifyContent: 'center' },
+  shutter: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 4,
+    borderColor: colors.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shutterInner: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.fuel,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   chip: {
     paddingVertical: 10,
     paddingHorizontal: 12,

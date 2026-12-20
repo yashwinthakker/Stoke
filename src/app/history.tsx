@@ -1,4 +1,4 @@
-// History (approved design): a month calendar coloured by Fuel Score, and the selected
+// History (approved design): a month calendar coloured by Fuel score, and the selected
 // day's numbers. Tap a day to see it; share it from there.
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -13,10 +13,23 @@ import { daySummaries, type DaySummary } from '@/lib/progress';
 import { localToday } from '@/lib/whoop';
 import { colors, numbers, words } from '@/theme/tokens';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 function cellStyle(s: DaySummary | undefined) {
-  if (!s?.logged || s.score == null) return { bg: 'transparent', fg: '#5C6470', border: colors.hairline };
+  if (!s?.logged || s.score == null) return { bg: 'transparent', fg: colors.muted, border: colors.hairline };
   if (s.score >= 80) return { bg: colors.fuel, fg: colors.ink, border: 'transparent' };
   if (s.score >= 65) return { bg: '#1F6B4C', fg: colors.text, border: 'transparent' };
   return { bg: '#4A3816', fg: colors.carbs, border: 'transparent' };
@@ -76,7 +89,11 @@ export default function HistoryScreen() {
       <ScrollView contentContainerStyle={styles.body}>
         <View style={[styles.card, { gap: 10 }]}>
           <View style={styles.rowBetween}>
-            <Pressable style={styles.monthBtn} onPress={() => shift(-1)} accessibilityRole="button" accessibilityLabel="Previous month">
+            <Pressable
+              style={styles.monthBtn}
+              onPress={() => shift(-1)}
+              accessibilityRole="button"
+              accessibilityLabel="Previous month">
               <Text style={[words(500), { fontSize: 18, color: colors.text }]}>‹</Text>
             </Pressable>
             <Text style={[words(600), { fontSize: 15, color: colors.text }]}>
@@ -120,7 +137,7 @@ export default function HistoryScreen() {
                         future && { opacity: 0.4 },
                       ]}
                       accessibilityRole="button"
-                      accessibilityLabel={`${n} ${MONTHS[ym.m - 1]}, ${s?.score != null ? `Fuel Score ${s.score}` : 'no data yet'}`}>
+                      accessibilityLabel={`${n} ${MONTHS[ym.m - 1]}, ${s?.score != null ? `Fuel score ${s.score}` : 'no data yet'}`}>
                       <Text style={[numbers, { fontSize: 17, color: c.fg }]}>{n}</Text>
                     </Pressable>
                   </View>
@@ -161,8 +178,10 @@ export default function HistoryScreen() {
               </View>
               {sel?.score != null ? (
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[numbers, { fontSize: 36, lineHeight: 38, color: scoreColor(sel.score) }]}>{sel.score}</Text>
-                  <Text style={[words(400), { fontSize: 11, color: colors.muted }]}>Fuel Score</Text>
+                  <Text style={[numbers, { fontSize: 36, lineHeight: 38, color: scoreColor(sel.score) }]}>
+                    {sel.score}
+                  </Text>
+                  <Text style={[words(400), { fontSize: 11, color: colors.muted }]}>Fuel score</Text>
                 </View>
               ) : null}
             </View>
@@ -171,19 +190,23 @@ export default function HistoryScreen() {
                 <Text style={[words(400), styles.tileLabel]}>Calories</Text>
                 <Text style={[numbers, styles.tileValue]}>
                   {fmt(sel?.kcal ?? 0)}
-                  {sel?.targetKcal ? <Text style={[words(400), { fontSize: 13, color: colors.muted }]}> / {fmt(sel.targetKcal)}</Text> : null}
+                  {sel?.targetKcal ? (
+                    <Text style={[words(400), { fontSize: 13, color: colors.muted }]}> / {fmt(sel.targetKcal)}</Text>
+                  ) : null}
                 </Text>
               </View>
               <View style={styles.tile}>
                 <Text style={[words(400), styles.tileLabel]}>Protein</Text>
-                <Text style={[numbers, styles.tileValue, { color: colors.protein }]}>{Math.round(sel?.protein ?? 0)} g</Text>
+                <Text style={[numbers, styles.tileValue, { color: colors.protein }]}>
+                  {Math.round(sel?.protein ?? 0)} g
+                </Text>
               </View>
               <View style={styles.tile}>
                 <Text style={[words(400), styles.tileLabel]}>Meals logged</Text>
                 <Text style={[numbers, styles.tileValue]}>{sel?.meals ?? 0}</Text>
               </View>
               <View style={styles.tile}>
-                <Text style={[words(400), styles.tileLabel]}>Recovery</Text>
+                <Text style={[words(400), styles.tileLabel]}>Readiness</Text>
                 <Text style={[numbers, styles.tileValue]}>{sel?.recovery != null ? `${sel.recovery}%` : '–'}</Text>
               </View>
             </View>
@@ -217,15 +240,36 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 24, color: colors.text },
   body: { paddingHorizontal: 20, paddingBottom: 32, gap: 14 },
-  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: 18, padding: 14 },
+  card: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    borderRadius: 18,
+    padding: 14,
+  },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  monthBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
+  monthBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.raised,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   weekday: { width: `${100 / 7}%`, textAlign: 'center', fontSize: 11, color: colors.muted },
   cellWrap: { width: `${100 / 7}%`, padding: 3 },
   cell: { height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { width: '48%', flexGrow: 1, backgroundColor: colors.raised, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
+  tile: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: colors.raised,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+  },
   tileLabel: { fontSize: 11, color: colors.muted },
   tileValue: { fontSize: 19, color: colors.text },
 });

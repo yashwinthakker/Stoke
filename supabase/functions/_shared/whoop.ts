@@ -17,7 +17,10 @@ export const WHOOP_SCOPES = [
 
 export function env(name: string): string {
   // Trim: a stray space or line break from copy-pasting a key breaks sign-in.
-  const value = Deno.env.get(name)?.trim().replace(/^["']|["']$/g, '');
+  const value = Deno.env
+    .get(name)
+    ?.trim()
+    .replace(/^["']|["']$/g, '');
   if (!value) throw new Error(`Missing secret ${name}. Set it with: npx supabase secrets set ${name}=...`);
   return value;
 }
@@ -34,15 +37,54 @@ export function admin(): SupabaseClient {
 /** The signed-in Stoke user making this request, or null. */
 export async function userFromRequest(req: Request): Promise<string | null> {
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  // One back-office function calling another for someone (e.g. log-anything → meal-estimate).
+  const asUser = req.headers.get('x-stoke-user');
+  if (token && asUser && token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) return asUser;
+  // Siri, which runs without the app and so without a sign-in: a per-phone key.
+  const siriKey = req.headers.get('x-stoke-siri');
+  if (siriKey) return await userFromSiriKey(siriKey);
   if (!token) return null;
   const { data, error } = await admin().auth.getUser(token);
   if (error || !data.user) return null;
   return data.user.id;
 }
 
+export async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function userFromSiriKey(key: string): Promise<string | null> {
+  if (!/^[a-f0-9]{64}$/.test(key)) return null;
+  const db = admin();
+  const { data } = await db
+    .from('siri_keys')
+    .select('user_id')
+    .eq('key_hash', await sha256(key))
+    .maybeSingle();
+  if (!data) return null;
+  await db.from('siri_keys').update({ last_used_at: new Date().toISOString() }).eq('user_id', data.user_id);
+  return data.user_id as string;
+}
+
+/** Calls another back-office function on someone's behalf. */
+export async function callFunction(name: string, userId: string, body: unknown): Promise<{ ok: boolean; data: any }> {
+  const res = await fetch(`${env('SUPABASE_URL')}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env('SUPABASE_SERVICE_ROLE_KEY')}`,
+      apikey: env('SUPABASE_SERVICE_ROLE_KEY'),
+      'x-stoke-user': userId,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  return { ok: res.ok, data: await res.json().catch(() => null) };
+}
+
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-stoke-siri',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
 };
 
@@ -249,7 +291,8 @@ export async function syncUser(db: SupabaseClient, userId: string, days = 7) {
       sleep_minutes: st
         ? minutes(st.total_light_sleep_time_milli + st.total_slow_wave_sleep_time_milli + st.total_rem_sleep_time_milli)
         : null,
-      sleep_performance_pct: ss?.sleep_performance_percentage != null ? Math.round(ss.sleep_performance_percentage) : null,
+      sleep_performance_pct:
+        ss?.sleep_performance_percentage != null ? Math.round(ss.sleep_performance_percentage) : null,
       is_partial_day: !c.end,
     });
   }

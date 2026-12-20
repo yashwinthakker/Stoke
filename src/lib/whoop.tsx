@@ -18,6 +18,8 @@ export type DailyHealth = {
   sleep_minutes: number | null;
   sleep_performance_pct: number | null;
   is_partial_day: boolean;
+  /** 'apple': recovery_pct is Stoke's readiness and strain is load, worked out from Apple Health. */
+  source: 'whoop' | 'apple';
   updated_at: string;
 };
 
@@ -26,12 +28,16 @@ type Status = { connected: boolean; lastSyncedAt: string | null; lastError: stri
 type WhoopState = {
   loading: boolean;
   status: Status | null;
+  /** True once the back office has answered at least once (a failed check keeps the last answer). */
+  checked: boolean;
   latest: DailyHealth | null;
   busy: 'connecting' | 'syncing' | 'disconnecting' | null;
   message: string | null;
   connect: () => Promise<void>;
   sync: () => Promise<void>;
   disconnect: () => Promise<void>;
+  /** Re-reads the latest health day (after an Apple Health sync, for example). */
+  reload: () => Promise<boolean>;
 };
 
 const WhoopContext = createContext<WhoopState | null>(null);
@@ -55,6 +61,7 @@ export function WhoopProvider({ children }: { children: ReactNode }) {
   const { session } = useSession();
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<Status | null>(null);
+  const [checked, setChecked] = useState(false);
   const [latest, setLatest] = useState<DailyHealth | null>(null);
   const [busy, setBusy] = useState<WhoopState['busy']>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -65,10 +72,15 @@ export function WhoopProvider({ children }: { children: ReactNode }) {
       supabase.rpc('whoop_status'),
       supabase.from('daily_health').select('*').order('day', { ascending: false }).limit(1),
     ]);
-    const row = (st.data as { connected: boolean; last_synced_at: string | null; last_error: string | null }[] | null)?.[0];
-    setStatus(row ? { connected: row.connected, lastSyncedAt: row.last_synced_at, lastError: row.last_error } : null);
-    setLatest((health.data?.[0] as DailyHealth | undefined) ?? null);
+    if (!health.error) setLatest((health.data?.[0] as DailyHealth | undefined) ?? null);
     setLoading(false);
+    // Offline or a back-office hiccup: keep what we knew, so nobody is locked out by a failed check.
+    if (st.error) return false;
+    const row = (
+      st.data as { connected: boolean; last_synced_at: string | null; last_error: string | null }[] | null
+    )?.[0];
+    setStatus(row ? { connected: row.connected, lastSyncedAt: row.last_synced_at, lastError: row.last_error } : null);
+    setChecked(true);
     return row?.connected ?? false;
   }, []);
 
@@ -130,7 +142,8 @@ export function WhoopProvider({ children }: { children: ReactNode }) {
   }, [session, load, sync]);
 
   return (
-    <WhoopContext.Provider value={{ loading, status, latest, busy, message, connect, sync, disconnect }}>
+    <WhoopContext.Provider
+      value={{ loading, status, checked, latest, busy, message, connect, sync, disconnect, reload: load }}>
       {children}
     </WhoopContext.Provider>
   );

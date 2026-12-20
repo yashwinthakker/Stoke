@@ -17,7 +17,8 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Stoke uses the camera to read your meals from a photo.",
         "NSPhotoLibraryUsageDescription": "Stoke reads a meal photo you pick so it can estimate the nutrition."
-      }
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "adaptiveIcon": {
@@ -38,14 +39,35 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#08090B",
+          "backgroundColor": "#1F1C1A",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
       ],
       "expo-sqlite",
       "expo-sharing",
-      "expo-asset"
+      "expo-asset",
+      "expo-apple-authentication",
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "Stoke reads your sleep, workouts, heart rate variability, resting heart rate and calories burned to set your food targets and coach your training.",
+          "NSHealthUpdateUsageDescription": "Stoke only reads from Apple Health and doesn't save anything to it. If a later version adds saving, it will only save meals and workouts you log in Stoke, and will ask you first.",
+          "background": false
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Stoke uses the microphone so you can say what you ate or the sets you did instead of typing.",
+          "speechRecognitionPermission": "Stoke turns what you say into text so it can log your meals and workouts.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      "./plugins/with-siri"
     ],
     "experiments": {
       "typedRoutes": true,

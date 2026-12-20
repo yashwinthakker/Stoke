@@ -4,7 +4,17 @@
 import * as Sharing from 'expo-sharing';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,7 +39,11 @@ function summaryLine(d: DaySummary): string {
 }
 
 function Over({ children, color = colors.muted }: { children: string; color?: string }) {
-  return <Text style={[words(600), { fontSize: 10, letterSpacing: 1.4, textTransform: 'uppercase', color }]}>{children}</Text>;
+  return (
+    <Text style={[words(600), { fontSize: 10, letterSpacing: 1.4, textTransform: 'uppercase', color }]}>
+      {children}
+    </Text>
+  );
 }
 
 export default function ShareScreen() {
@@ -61,7 +75,9 @@ export default function ShareScreen() {
   const scale = Math.min(1, (width - 40) / CARD_W);
   const total = summary ? summary.protein * 4 + summary.carbs * 4 + summary.fat * 9 : 0;
   const pct = (g: number, k: number) => (total ? Math.round(((g * k) / total) * 100) : 0);
-  const split = summary ? { p: pct(summary.protein, 4), c: pct(summary.carbs, 4), f: pct(summary.fat, 9) } : { p: 0, c: 0, f: 0 };
+  const split = summary
+    ? { p: pct(summary.protein, 4), c: pct(summary.carbs, 4), f: pct(summary.fat, 9) }
+    : { p: 0, c: 0, f: 0 };
 
   async function share() {
     setError(null);
@@ -102,7 +118,7 @@ export default function ShareScreen() {
                 </View>
 
                 <View style={{ marginTop: 8, gap: 4 }}>
-                  <Over color={colors.fuel}>Fuel Score</Over>
+                  <Over color={colors.fuel}>Fuel score</Over>
                   <Text style={[numbers, { fontSize: 132, lineHeight: 128, letterSpacing: -2, color: colors.fuel }]}>
                     {summary.score ?? '–'}
                   </Text>
@@ -121,24 +137,31 @@ export default function ShareScreen() {
                       <Text style={[numbers, styles.statValue]}>
                         {fmt(summary.kcal)}
                         {summary.targetKcal ? (
-                          <Text style={[words(400), { fontSize: 14, color: colors.muted }]}> / {fmt(summary.targetKcal)}</Text>
+                          <Text style={[words(400), { fontSize: 14, color: colors.muted }]}>
+                            {' '}
+                            / {fmt(summary.targetKcal)}
+                          </Text>
                         ) : null}
                       </Text>
                     </View>
                   ) : null}
                   <View style={styles.stat}>
                     <Over>Protein</Over>
-                    <Text style={[numbers, styles.statValue, { color: colors.protein }]}>{Math.round(summary.protein)} g</Text>
+                    <Text style={[numbers, styles.statValue, { color: colors.protein }]}>
+                      {Math.round(summary.protein)} g
+                    </Text>
                   </View>
                   <View style={styles.stat}>
-                    <Over>Recovery</Over>
+                    <Over>Readiness</Over>
                     <Text style={[numbers, styles.statValue, { color: colors.fuel }]}>
                       {summary.recovery != null ? `${summary.recovery}%` : '–'}
                     </Text>
                   </View>
                   <View style={styles.stat}>
-                    <Over>Strain</Over>
-                    <Text style={[numbers, styles.statValue]}>{summary.strain != null ? summary.strain.toFixed(1) : '–'}</Text>
+                    <Over>Load</Over>
+                    <Text style={[numbers, styles.statValue]}>
+                      {summary.strain != null ? summary.strain.toFixed(1) : '–'}
+                    </Text>
                   </View>
                 </View>
 
@@ -170,7 +193,9 @@ export default function ShareScreen() {
             accessibilityLabel="Show calories on the card"
           />
         </View>
-        {error ? <Text style={[words(500), { color: colors.recoveryMid, marginTop: 8, paddingHorizontal: 20 }]}>{error}</Text> : null}
+        {error ? (
+          <Text style={[words(500), { color: colors.recoveryMid, marginTop: 8, paddingHorizontal: 20 }]}>{error}</Text>
+        ) : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>

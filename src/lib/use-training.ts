@@ -2,6 +2,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
+import { DEMO, demoSessions } from '@/lib/demo';
 import { useProfile } from '@/lib/profile';
 import { exerciseCatalogue, muscleLoadIndex, recentSessions, type Exercise, type Session } from '@/lib/training';
 import { localToday, useWhoop } from '@/lib/whoop';
@@ -21,7 +22,7 @@ export function useTraining() {
         .then(([cat, sess]) => {
           if (!active) return;
           setExercises(cat);
-          setSessions(sess);
+          setSessions(DEMO && sess.length === 0 ? demoSessions() : sess);
           setLoaded(true);
         })
         .catch((err) => active && setError(err instanceof Error ? err.message : String(err)));

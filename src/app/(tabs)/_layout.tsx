@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, usePathname } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -35,6 +35,7 @@ function TabButton({ icon, label, isFocused, ref, ...props }: TabButtonProps) {
  */
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const path = usePathname();
   return (
     <Tabs style={{ flex: 1 }}>
       {/* flex: 1 keeps each screen to the space above the tab bar, so long screens scroll inside it. */}
@@ -46,11 +47,16 @@ export default function TabsLayout() {
         <TabTrigger name="train" asChild>
           <TabButton icon="train" label="Train" />
         </TabTrigger>
-        <Link href="/log" asChild>
-          <Pressable accessibilityRole="button" accessibilityLabel="Log food or a workout" style={styles.plus}>
-            <Icon name="plus" color={colors.ink} size={26} strokeWidth={2.6} />
-          </Pressable>
-        </Link>
+        {/* Coach logs from the chat itself, so the + steps aside there. */}
+        {path === '/coach' ? (
+          <View style={styles.plusSpace} />
+        ) : (
+          <Link href="/log" asChild>
+            <Pressable accessibilityRole="button" accessibilityLabel="Log food or a workout" style={styles.plus}>
+              <Icon name="plus" color={colors.ink} size={26} strokeWidth={2.6} />
+            </Pressable>
+          </Link>
+        )}
         <TabTrigger name="progress" asChild>
           <TabButton icon="progress" label="Progress" />
         </TabTrigger>
@@ -74,12 +80,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     alignItems: 'flex-start',
     paddingTop: 10,
-    backgroundColor: '#0B0C0F',
+    backgroundColor: '#191614',
     borderTopWidth: 1,
-    borderTopColor: '#1A1D23',
+    borderTopColor: '#2E2925',
   },
   tab: { width: 60, minHeight: 44, alignItems: 'center', gap: 3 },
   tabLabel: { fontSize: 10 },
+  plusSpace: { width: 58 },
   plus: {
     // 58 px green button plus a 6 px ring in the screen colour, so it "cuts" the bar.
     width: 70,
@@ -90,6 +97,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 6,
-    borderColor: colors.ink,
+    borderColor: '#191614',
   },
 });

@@ -14,25 +14,26 @@ const MODELS = {
   morning_plan: { id: 'claude-sonnet-5-5', price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
   day_review: { id: 'claude-haiku-5-5', price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
 } as const;
-const DAILY_AI_CALLS_PER_USER = 60;
+const DAILY_AI_CALLS_PER_USER = 100; // shared safety cap across all AI features (about 3x a busy day)
 
 const RULES = `Rules:
 - Use only facts in DATA. Never invent a recovery score, calorie count, lift or meal. If data is missing, say what you can without it.
 - Be specific and practical: name foods, timings, or the kind of session.
 - Plain, warm English. No emoji, no headings, no exclamation marks.
 - Never encourage eating far below target or skipping meals; treat over-eating neutrally.
-- Wellness coaching, not medical advice.`;
+- Wellness coaching, not medical advice.
+- Steer every suggestion towards profile.goals (their own aims, in their own words); when a goal has a date, mention how far away it is only if it changes today's advice.`;
 
 const PROMPTS = {
-  morning_plan: `You are Stoke's coach (sports nutritionist and strength coach). Write this morning's plan for the person, based on last night's WHOOP recovery and sleep, their goal and targets, recent training and muscle load in DATA.
+  morning_plan: `You are Stoke's coach (sports nutritionist and strength coach). Write this morning's plan for the person, based on last night's readiness (or WHOOP recovery) and sleep, their goal, pace and any upcoming event, their targets, recent training and muscle load in DATA.
 
 Write three short sentences, each 20 words or fewer (it is read on a phone at a glance):
-- headline: tie today's recovery to what kind of day it should be (e.g. "Recovery is 68%, so a hard session is a go."). Mention the recovery % if DATA has it for today; if not, say so in a few words.
+- headline: tie today's readiness to what kind of day it should be (e.g. "Readiness is 68%, so a hard session is a go."). Call it "readiness" for Apple Health days and "recovery" for WHOOP days. Mention the % if DATA has it for today. At most 10 words. With no score today, use exactly: "No readiness yet. Keep today's session moderate." (or "recovery" for WHOOP).
 - fuel: when to put carbs and protein today.
 - training: what to train today, or rest, consistent with recovery and recent sessions.
 
 ${RULES}`,
-  day_review: `You are Stoke's coach, writing tonight's day review as a nutritionist and a trainer together, based on DATA (today's meals and totals against targets, WHOOP strain and recovery, today's training).
+  day_review: `You are Stoke's coach, writing tonight's day review as a nutritionist and a trainer together, based on DATA (today's meals and totals against targets, load and readiness from Apple Health or WHOOP strain and recovery, today's training).
 
 Write four short sentences, each under 25 words:
 - nutrition_good: one specific thing that went well with food today.
@@ -45,7 +46,7 @@ ${RULES}`,
 };
 
 const SCHEMAS = {
-  morning_plan: z.object({ headline: z.string(), fuel: z.string(), training: z.string() }),
+  morning_plan: z.object({ headline: z.string().describe('At most 10 words'), fuel: z.string(), training: z.string() }),
   day_review: z.object({
     nutrition_good: z.string(),
     nutrition_fix: z.string(),
@@ -87,8 +88,13 @@ Deno.serve(async (req) => {
   if (latest && !(body.refresh && canRefresh)) return json({ brief: latest, cached: true });
 
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const { count } = await db.from('ai_usage').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', since);
-  if ((count ?? 0) >= DAILY_AI_CALLS_PER_USER) return json({ error: "You've reached today's AI limit. It resets in 24 hours." }, 429);
+  const { count } = await db
+    .from('ai_usage')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .gte('created_at', since);
+  if ((count ?? 0) >= DAILY_AI_CALLS_PER_USER)
+    return json({ error: "You've reached today's AI limit. It resets in 24 hours." }, 429);
 
   let apiKey: string;
   try {
@@ -100,7 +106,7 @@ Deno.serve(async (req) => {
   // Figures shown to the person: computed, never written by the AI.
   const targets = typeof data.targets_today === 'object' ? data.targets_today : null;
   const eaten = data.eaten_today as { kcal: number; protein_g: number; carbs_g: number; fat_g: number };
-  const days = Array.isArray(data.whoop_recent_days) ? (data.whoop_recent_days as Record<string, unknown>[]) : [];
+  const days = Array.isArray(data.health_recent_days) ? (data.health_recent_days as Record<string, unknown>[]) : [];
   const todayHealth = days.find((d) => d.day === today);
   const figures =
     kind === 'morning_plan'
@@ -108,9 +114,11 @@ Deno.serve(async (req) => {
           day: today,
           recovery_pct: (todayHealth?.recovery_pct as number | null) ?? null,
           sleep_minutes: (todayHealth?.sleep_minutes as number | null) ?? null,
-          target_kcal: targets ? Number(targets.kcal) - Number(targets.strain_bonus_kcal ?? 0) : null,
+          target_kcal: targets ? Number(targets.kcal) - Number(targets.extra_fuel_kcal ?? 0) : null,
           target_protein_g: targets ? Number(targets.protein_g) : null,
-          target_carbs_g: targets ? Number(targets.carbs_g) - Math.round(Number(targets.strain_bonus_kcal ?? 0) / 4) : null,
+          target_carbs_g: targets
+            ? Number(targets.carbs_g) - Math.round(Number(targets.extra_fuel_kcal ?? 0) / 4)
+            : null,
         }
       : {
           day: today,
@@ -120,7 +128,12 @@ Deno.serve(async (req) => {
           target_protein_g: targets ? Number(targets.protein_g) : null,
           strain: (todayHealth?.strain as number | null) ?? null,
           streak_days: await streak(db, userId, today),
-          fuel_score: fuelScore(eaten.kcal, eaten.protein_g, targets ? Number(targets.kcal) : null, targets ? Number(targets.protein_g) : null),
+          fuel_score: fuelScore(
+            eaten.kcal,
+            eaten.protein_g,
+            targets ? Number(targets.kcal) : null,
+            targets ? Number(targets.protein_g) : null,
+          ),
         };
 
   const model = MODELS[kind];
@@ -150,13 +163,17 @@ Deno.serve(async (req) => {
     input_tokens: u.input_tokens + cacheWrite,
     cached_input_tokens: cacheRead,
     output_tokens: u.output_tokens,
-    cost_usd: (u.input_tokens * p.input + cacheWrite * p.cacheWrite + cacheRead * p.cacheRead + u.output_tokens * p.output) / 1_000_000,
+    cost_usd:
+      (u.input_tokens * p.input + cacheWrite * p.cacheWrite + cacheRead * p.cacheRead + u.output_tokens * p.output) /
+      1_000_000,
   });
 
   if (response.stop_reason === 'refusal' || !response.parsed_output) {
     return json({ error: 'The coach could not write this right now. Try again.' }, 502);
   }
   const brief = { kind, ...figures, ...response.parsed_output };
-  await db.from('coach_messages').insert({ user_id: userId, role: 'coach', kind, day: today, content: JSON.stringify(brief) });
+  await db
+    .from('coach_messages')
+    .insert({ user_id: userId, role: 'coach', kind, day: today, content: JSON.stringify(brief) });
   return json({ brief, cached: false });
 });

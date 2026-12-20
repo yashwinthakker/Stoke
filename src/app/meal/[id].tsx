@@ -80,20 +80,16 @@ function MacroDot({ letter, value, color }: { letter: string; value: number; col
   );
 }
 
-function FoodCard({
-  row,
-  onStep,
-  onEdit,
-}: {
-  row: Row;
-  onStep: (delta: number) => void;
-  onEdit: () => void;
-}) {
+function FoodCard({ row, onStep, onEdit }: { row: Row; onStep: (delta: number) => void; onEdit: () => void }) {
   const f = scaled(row);
   const unsure = row.base.confidence === 'low';
   return (
     <View style={[styles.card, unsure && { borderColor: '#5A4420' }]}>
-      <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel={`Edit ${f.name}`} style={styles.rowBetween}>
+      <Pressable
+        onPress={onEdit}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${f.name}`}
+        style={styles.rowBetween}>
         <Text style={[words(600), styles.foodName]} numberOfLines={2}>
           {f.name}
         </Text>
@@ -110,7 +106,7 @@ function FoodCard({
             f.grams && !(f.portion ?? '').includes(`${Math.round(f.grams)} g`) ? `${Math.round(f.grams)} g` : null,
           ]
             .filter(Boolean)
-            .join(' · ') || 'Portion not set'}
+            .join(', ') || 'Portion not set'}
         </Text>
         <View style={styles.stepper}>
           <Pressable
@@ -170,7 +166,8 @@ function TimeEditor({
             {clock(t.toISOString())}
           </Text>
           <Text style={[words(400), { fontSize: 13, color: colors.muted, textAlign: 'center' }]}>
-            {mealSlot(t.toISOString())} · {t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+            {mealSlot(t.toISOString())},{' '}
+            {t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {STEPS_MIN.map((m) => (
@@ -187,7 +184,9 @@ function TimeEditor({
               </Pressable>
             ))}
           </View>
-          {future ? <Text style={[words(500), { fontSize: 13, color: colors.recoveryMid }]}>That time is in the future.</Text> : null}
+          {future ? (
+            <Text style={[words(500), { fontSize: 13, color: colors.recoveryMid }]}>That time is in the future.</Text>
+          ) : null}
           <Pressable
             style={[styles.button, styles.buttonPrimary, future && { opacity: 0.5 }]}
             disabled={future}
@@ -244,14 +243,28 @@ function FoodEditor({
       <KeyboardAvoidingView style={styles.sheetWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close editor" />
         <View style={styles.sheet}>
-          <Text style={[words(600), { fontSize: 18, color: colors.text }]}>{onRemove ? 'Fix this food' : 'Add a food'}</Text>
+          <Text style={[words(600), { fontSize: 18, color: colors.text }]}>
+            {onRemove ? 'Fix this food' : 'Add a food'}
+          </Text>
           <View style={{ gap: 4 }}>
             <Text style={[words(500), { fontSize: 12, color: colors.muted }]}>Food</Text>
-            <TextInput value={name} onChangeText={setName} placeholder="e.g. Greek yogurt" placeholderTextColor="#5C6470" style={[words(400), styles.field]} />
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="e.g. Greek yogurt"
+              placeholderTextColor={colors.placeholder}
+              style={[words(400), styles.field]}
+            />
           </View>
           <View style={{ gap: 4 }}>
             <Text style={[words(500), { fontSize: 12, color: colors.muted }]}>Portion</Text>
-            <TextInput value={portion} onChangeText={setPortion} placeholder="e.g. 1 bowl, 150 g" placeholderTextColor="#5C6470" style={[words(400), styles.field]} />
+            <TextInput
+              value={portion}
+              onChangeText={setPortion}
+              placeholder="e.g. 1 bowl, 150 g"
+              placeholderTextColor={colors.placeholder}
+              style={[words(400), styles.field]}
+            />
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <NumberField label="kcal" value={kcal} onChange={setKcal} />
@@ -261,7 +274,10 @@ function FoodEditor({
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {onRemove ? (
-              <Pressable style={[styles.button, styles.buttonGhost, { flex: 1 }]} onPress={onRemove} accessibilityRole="button">
+              <Pressable
+                style={[styles.button, styles.buttonGhost, { flex: 1 }]}
+                onPress={onRemove}
+                accessibilityRole="button">
                 <Text style={[words(600), { color: colors.recoveryLow, fontSize: 15 }]}>Remove</Text>
               </Pressable>
             ) : null}
@@ -327,14 +343,15 @@ export default function MealReview() {
       if (m.status === 'estimating') read();
       else if (m.status === 'failed') {
         setStatus('failed');
-        if (!m.food_items.length) setMessage("This meal wasn't read automatically. Try again, or add the foods by hand.");
+        if (!m.food_items.length)
+          setMessage("This meal wasn't read automatically. Try again, or add the foods by hand.");
       } else setStatus('ready');
     });
   }, [load, read]);
 
   const items = rows.map(scaled);
   const total = sumItems(items);
-  const title = meal ? `${mealSlot(meal.eaten_at)} · ${clock(meal.eaten_at)}` : 'Meal';
+  const title = meal ? `${mealSlot(meal.eaten_at)}, ${clock(meal.eaten_at)}` : 'Meal';
   const source =
     meal?.source === 'photo' ? 'your photo' : meal?.source === 'favourite' ? 'your usual meal' : 'what you said';
 
@@ -345,7 +362,15 @@ export default function MealReview() {
     setSaving(asUsual ? 'usual' : 'meal');
     try {
       await saveMeal(meal.id, items, meal.title);
-      if (asUsual) await saveFavourite(meal.title || items.map((f) => f.name).slice(0, 2).join(', '), items);
+      if (asUsual)
+        await saveFavourite(
+          meal.title ||
+            items
+              .map((f) => f.name)
+              .slice(0, 2)
+              .join(', '),
+          items,
+        );
       leave();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : String(err));
@@ -382,11 +407,15 @@ export default function MealReview() {
             {title} <Text style={[words(400), { fontSize: 13, color: colors.fuel }]}>edit</Text>
           </Text>
           <Text style={[words(400), { fontSize: 12, color: colors.muted }]}>
-            {status === 'reading' ? 'Reading your meal…' : `Estimated from ${source} · tap a food to fix it`}
+            {status === 'reading' ? 'Reading your meal…' : `Estimated from ${source}, tap a food to fix it`}
           </Text>
         </Pressable>
         {meal ? (
-          <Pressable style={styles.round} onPress={confirmDelete} accessibilityRole="button" accessibilityLabel="Delete meal">
+          <Pressable
+            style={styles.round}
+            onPress={confirmDelete}
+            accessibilityRole="button"
+            accessibilityLabel="Delete meal">
             <Icon name="trash" size={17} color={colors.muted} />
           </Pressable>
         ) : null}
@@ -403,9 +432,7 @@ export default function MealReview() {
           </View>
         ) : null}
 
-        {status === 'missing' ? (
-          <Text style={[words(400), styles.macro]}>This meal no longer exists.</Text>
-        ) : null}
+        {status === 'missing' ? <Text style={[words(400), styles.macro]}>This meal no longer exists.</Text> : null}
 
         {message ? (
           <View style={[styles.card, { borderColor: '#5A4420', gap: 10 }]}>
@@ -429,7 +456,9 @@ export default function MealReview() {
                 row={row}
                 onStep={(d) =>
                   setRows((rs) =>
-                    rs.map((r) => (r.key === row.key ? { ...r, scale: Math.max(STEP, Math.round((r.scale + d) * 100) / 100) } : r)),
+                    rs.map((r) =>
+                      r.key === row.key ? { ...r, scale: Math.max(STEP, Math.round((r.scale + d) * 100) / 100) } : r,
+                    ),
                   )
                 }
                 onEdit={() => setEditing({ key: row.key, food: scaled(row), seq: Date.now() })}
@@ -454,7 +483,7 @@ export default function MealReview() {
             {fmt(total.kcal)}
             <Text style={[words(400), { fontSize: 14, color: colors.muted }]}>
               {' '}
-              kcal · P {Math.round(total.protein)} · C {Math.round(total.carbs)} · F {Math.round(total.fat)} g
+              kcal, P {Math.round(total.protein)}, C {Math.round(total.carbs)}, F {Math.round(total.fat)} g
             </Text>
           </Text>
         </View>
@@ -486,7 +515,7 @@ export default function MealReview() {
 
       {meal ? (
         <TimeEditor
-          key={editingTime ? 'open' : 'closed'}
+          key={editingTime ? 'time-open' : 'time-closed'}
           visible={editingTime}
           initial={new Date(meal.eaten_at)}
           onClose={() => setEditingTime(false)}
@@ -503,7 +532,7 @@ export default function MealReview() {
       ) : null}
 
       <FoodEditor
-        key={editing ? String(editing.seq) : 'closed'}
+        key={editing ? `edit-${editing.seq}` : 'edit-closed'}
         food={editing?.food ?? null}
         onClose={() => setEditing(null)}
         onRemove={
@@ -570,7 +599,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   retry: { alignSelf: 'flex-start', paddingVertical: 6 },
-  footer: { backgroundColor: '#0B0C0F', borderTopWidth: 1, borderTopColor: colors.raised, paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  footer: {
+    backgroundColor: colors.ink,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairline,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    gap: 12,
+  },
   button: { height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   buttonPrimary: { backgroundColor: colors.fuel },
   buttonGhost: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },

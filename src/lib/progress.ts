@@ -1,7 +1,7 @@
 // Day-by-day history for Progress: what you ate against your targets, WHOOP numbers,
 // training, Fuel Score and streaks. Everything is calculated from your own logs.
 import { supabase } from '@/lib/supabase';
-import { todaysTargets, type Targets } from '@/lib/targets';
+import { activeFromStrain, todaysTargets, usualBefore, USUAL_WINDOW_DAYS, type Targets } from '@/lib/targets';
 import { localToday } from '@/lib/whoop';
 
 export type DaySummary = {
@@ -18,12 +18,21 @@ export type DaySummary = {
   strain: number | null;
   sleepMinutes: number | null;
   kcalBurned: number | null;
+  /** Active calories (Apple Health), or worked back from WHOOP strain. */
+  active: number | null;
+  /** Extra fuel added to that day's target for unusual activity. */
+  extra: number;
   workouts: number;
   logged: boolean;
 };
 
 /** The same Fuel Score as Today: protein and calorie progress, minus points for going well over. */
-export function fuelScore(kcal: number, protein: number, targetKcal: number | null, targetProtein: number | null): number | null {
+export function fuelScore(
+  kcal: number,
+  protein: number,
+  targetKcal: number | null,
+  targetProtein: number | null,
+): number | null {
   if (!targetKcal || !targetProtein) return null;
   return Math.max(
     0,
@@ -43,11 +52,15 @@ export function addDays(day: string, n: number): string {
 /** Summaries for every day from `from` to `to` (inclusive), oldest first. */
 export async function daySummaries(from: string, to: string, base: Targets | null): Promise<DaySummary[]> {
   const [meals, health, gym] = await Promise.all([
-    supabase.from('meals').select('day, status, food_items(kcal, protein_g, carbs_g, fat_g)').gte('day', from).lte('day', to),
+    supabase
+      .from('meals')
+      .select('day, status, food_items(kcal, protein_g, carbs_g, fat_g)')
+      .gte('day', from)
+      .lte('day', to),
     supabase
       .from('daily_health')
-      .select('day, recovery_pct, strain, sleep_minutes, kcal_burned')
-      .gte('day', from)
+      .select('day, recovery_pct, strain, sleep_minutes, kcal_burned, active_kcal')
+      .gte('day', addDays(from, -USUAL_WINDOW_DAYS))
       .lte('day', to),
     supabase.from('gym_sessions').select('day').gte('day', from).lte('day', to),
   ]);
@@ -67,6 +80,8 @@ export async function daySummaries(from: string, to: string, base: Targets | nul
     strain: null,
     sleepMinutes: null,
     kcalBurned: null,
+    active: null,
+    extra: 0,
     workouts: 0,
     logged: false,
   });
@@ -85,6 +100,13 @@ export async function daySummaries(from: string, to: string, base: Targets | nul
       s.fat += Number(f.fat_g);
     }
   }
+  // Active calories for the range and the 28 days before it, so every day's "usual" is the same
+  // 28-day window whichever range is on screen.
+  const activeRows = (health.data ?? []).map((h) => ({
+    day: h.day as string,
+    active:
+      h.active_kcal != null ? Number(h.active_kcal) : activeFromStrain(h.strain == null ? null : Number(h.strain)),
+  }));
   for (const h of health.data ?? []) {
     const s = byDay.get(h.day as string);
     if (!s) continue;
@@ -92,6 +114,7 @@ export async function daySummaries(from: string, to: string, base: Targets | nul
     s.strain = h.strain == null ? null : Number(h.strain);
     s.sleepMinutes = h.sleep_minutes as number | null;
     s.kcalBurned = h.kcal_burned as number | null;
+    s.active = h.active_kcal != null ? Number(h.active_kcal) : activeFromStrain(s.strain);
   }
   for (const g of gym.data ?? []) {
     const s = byDay.get(g.day as string);
@@ -99,7 +122,8 @@ export async function daySummaries(from: string, to: string, base: Targets | nul
   }
   for (const s of byDay.values()) {
     if (base) {
-      const t = todaysTargets(base, s.strain);
+      const t = todaysTargets(base, s.active, usualBefore(s.day, activeRows));
+      s.extra = t.bonus;
       s.targetKcal = t.kcal;
       s.targetProtein = t.protein;
     }

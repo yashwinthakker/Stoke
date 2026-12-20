@@ -84,7 +84,7 @@ function TargetsForm({ initial }: { initial: Targets }) {
         <Text style={[words(400), styles.note]}>
           {profile?.targets_manual
             ? 'You set these by hand. Stoke keeps them until you switch back to the recommended targets.'
-            : 'These are recommended from your goal and WHOOP. Change any number to set your own; the strain bonus still applies on hard days.'}
+            : 'These are recommended from your goal and Apple Health. Change any number to set your own; hard days still add extra on top.'}
         </Text>
         <Field label="Calories" value={kcal} onChange={setKcal} unit="kcal" color={colors.text} />
         <Field label="Protein" value={protein} onChange={setProtein} unit="g" color={colors.protein} />

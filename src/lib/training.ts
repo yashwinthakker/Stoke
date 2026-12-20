@@ -12,6 +12,7 @@
 import { MUSCLES, muscleDef } from '@/lib/muscles';
 import { supabase } from '@/lib/supabase';
 import { localToday } from '@/lib/whoop';
+import { colors } from '@/theme/tokens';
 
 export type Exercise = {
   id: string;
@@ -20,9 +21,17 @@ export type Exercise = {
   secondary_muscles: string[];
   equipment: string | null;
   is_bodyweight: boolean;
+  /** Set on exercises a person added themselves; null for Stoke's catalogue. */
+  user_id?: string | null;
 };
 
-export type GymSet = { id?: string; exercise_id: string; set_number: number; reps: number | null; weight_kg: number | null };
+export type GymSet = {
+  id?: string;
+  exercise_id: string;
+  set_number: number;
+  reps: number | null;
+  weight_kg: number | null;
+};
 
 export type Session = {
   id: string;
@@ -100,10 +109,10 @@ export function muscleLoadIndex(
 }
 
 export function loadLevel(index: number): { label: string; color: string } {
-  if (index >= 67) return { label: 'Loaded', color: '#FF5A5A' };
-  if (index >= 34) return { label: 'Working', color: '#FFC233' };
-  if (index >= 10) return { label: 'Recovering', color: '#3BF0A0' };
-  return { label: 'Fresh', color: '#2A3A33' };
+  if (index >= 67) return { label: 'Loaded', color: colors.low };
+  if (index >= 34) return { label: 'Working', color: colors.middling };
+  if (index >= 10) return { label: 'Recovering', color: colors.good };
+  return { label: 'Fresh', color: colors.raised };
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +169,13 @@ export async function saveSession(
   }
   const rows = sets
     .filter((s) => s.reps)
-    .map((s) => ({ session_id: id, exercise_id: s.exercise_id, set_number: s.set_number, reps: s.reps, weight_kg: s.weight_kg }));
+    .map((s) => ({
+      session_id: id,
+      exercise_id: s.exercise_id,
+      set_number: s.set_number,
+      reps: s.reps,
+      weight_kg: s.weight_kg,
+    }));
   if (rows.length) {
     const { error } = await supabase.from('gym_sets').insert(rows);
     if (error) throw new Error(error.message);
@@ -188,7 +203,13 @@ export function liftProgress(sessions: Session[], exercises: Map<string, Exercis
     for (const set of s.gym_sets) {
       if (!set.weight_kg || !set.reps) continue;
       const list = byEx.get(set.exercise_id) ?? [];
-      list.push({ day: s.day, e1rm: e1rm(set.weight_kg, set.reps), weight: set.weight_kg, reps: set.reps, at: Date.parse(s.started_at) });
+      list.push({
+        day: s.day,
+        e1rm: e1rm(set.weight_kg, set.reps),
+        weight: set.weight_kg,
+        reps: set.reps,
+        at: Date.parse(s.started_at),
+      });
       byEx.set(set.exercise_id, list);
     }
   }
@@ -267,7 +288,8 @@ export function groupStats(
         const age = (now - Date.parse(s.started_at)) / 86_400_000;
         if (age < w * 7 || age >= (w + 1) * 7) continue;
         for (const set of s.gym_sets)
-          if (set.exercise_id === topId && set.weight_kg && set.reps) best = Math.max(best, e1rm(set.weight_kg, set.reps));
+          if (set.exercise_id === topId && set.weight_kg && set.reps)
+            best = Math.max(best, e1rm(set.weight_kg, set.reps));
       }
       if (best) weekly.push(Math.round(best * 10) / 10);
     }
@@ -347,6 +369,77 @@ export async function suggestWorkout(load: Record<string, number>, history: stri
 }
 
 // ---------------------------------------------------------------------------
+// Logging by voice or text
+// ---------------------------------------------------------------------------
+
+export type NewExercise = Pick<
+  Exercise,
+  'name' | 'primary_muscles' | 'secondary_muscles' | 'equipment' | 'is_bodyweight'
+>;
+
+/** One exercise as heard: matched to the list, or proposed as a new exercise to confirm. */
+export type ParsedItem = {
+  heard: string;
+  exercise_id: string | null;
+  new_exercise: NewExercise | null;
+  sets: { reps: number | null; weight_kg: number | null }[];
+};
+
+/** Turns "bench 3 sets of 8 at 60, then landmine press 3 by 10 at 20" into exercises and sets. */
+export async function parseWorkout(text: string): Promise<{ items: ParsedItem[]; missed: string[]; note: string }> {
+  const { data, error } = await supabase.functions.invoke('workout-parse', { body: { text } });
+  if (error) {
+    const ctx = (error as { context?: Response }).context;
+    const body = ctx && typeof ctx.json === 'function' ? await ctx.json().catch(() => null) : null;
+    throw new Error(body?.error ?? 'Could not read that just now. Try again.');
+  }
+  return { missed: [], ...(data as { items: ParsedItem[]; note: string; missed?: string[] }) };
+}
+
+/** Saves an exercise of your own (visible only to you) and returns it. */
+export async function createExercise(ex: NewExercise): Promise<Exercise> {
+  const slug = ex.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 40);
+  const id = `u_${slug || 'exercise'}_${Math.random().toString(36).slice(2, 8)}`;
+  const { data: auth } = await supabase.auth.getUser();
+  const row = { id, user_id: auth.user?.id, ...ex };
+  const { data, error } = await supabase.from('exercises').insert(row).select('*').single();
+  if (error) throw new Error(error.message);
+  return data as Exercise;
+}
+
+/** Changes the name or muscles of one of your own exercises. */
+export async function updateExercise(id: string, patch: Partial<NewExercise>) {
+  const { error } = await supabase.from('exercises').update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Removes one of your own exercises. Ones already used in a logged workout stay (your
+ * history points at them), so this returns false for those.
+ */
+export async function removeExercise(id: string): Promise<boolean> {
+  const { error } = await supabase.from('exercises').delete().eq('id', id);
+  if (!error) return true;
+  if (error.code === '23503') return false; // still used by logged sets
+  throw new Error(error.message);
+}
+
+/** Exercises you added yourself, newest first. */
+export async function myExercises(): Promise<Exercise[]> {
+  const { data, error } = await supabase
+    .from('exercises')
+    .select('*')
+    .not('user_id', 'is', null)
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data as Exercise[];
+}
+
+// ---------------------------------------------------------------------------
 // One muscle in detail (3D body)
 // ---------------------------------------------------------------------------
 
@@ -365,7 +458,10 @@ export function muscleLoadHistory(
     if (i > 0) d.setHours(21, 0, 0, 0);
     const t = d.getTime();
     const before = sessions.filter((s) => Date.parse(s.started_at) <= t);
-    out.push({ day: d.toLocaleDateString('en-CA'), load: muscleLoadIndex(before, exercises, bodyWeightKg, null, t)[muscle] ?? 0 });
+    out.push({
+      day: d.toLocaleDateString('en-CA'),
+      load: muscleLoadIndex(before, exercises, bodyWeightKg, null, t)[muscle] ?? 0,
+    });
   }
   return out;
 }
@@ -378,7 +474,13 @@ export function hoursUntilFresh(index: number, recoveryPct: number | null): numb
 }
 
 /** Exercises in the last `days` days that worked this muscle, most sets first. */
-export function recentExercisesFor(muscle: string, sessions: Session[], exercises: Map<string, Exercise>, days = 14, now = Date.now()) {
+export function recentExercisesFor(
+  muscle: string,
+  sessions: Session[],
+  exercises: Map<string, Exercise>,
+  days = 14,
+  now = Date.now(),
+) {
   const counts = new Map<string, { name: string; sets: number; primary: boolean }>();
   for (const s of sessions) {
     if (now - Date.parse(s.started_at) > days * 86_400_000) continue;
@@ -400,7 +502,12 @@ export function recentExercisesFor(muscle: string, sessions: Session[], exercise
 // ---------------------------------------------------------------------------
 
 /** Hard sets a muscle got in the last 7 days: a set counts 1 when it's a main muscle, 0.5 when it helps. */
-export function weeklySets(muscle: string, sessions: Session[], exercises: Map<string, Exercise>, now = Date.now()): number {
+export function weeklySets(
+  muscle: string,
+  sessions: Session[],
+  exercises: Map<string, Exercise>,
+  now = Date.now(),
+): number {
   let sets = 0;
   for (const s of sessions) {
     if (now - Date.parse(s.started_at) > 7 * 86_400_000) continue;
@@ -416,7 +523,16 @@ export function weeklySets(muscle: string, sessions: Session[], exercises: Map<s
 
 /** Common guideline: about 10 to 20 hard sets a week per muscle for growth (fewer for small helper muscles). */
 export function setTarget(muscle: string): [number, number] {
-  const small = ['serratus', 'brachioradialis', 'forearm_flexors', 'forearm_extensors', 'soleus', 'tibialis', 'glutes_med', 'adductors'];
+  const small = [
+    'serratus',
+    'brachioradialis',
+    'forearm_flexors',
+    'forearm_extensors',
+    'soleus',
+    'tibialis',
+    'glutes_med',
+    'adductors',
+  ];
   return small.includes(muscle) ? [4, 10] : [10, 20];
 }
 

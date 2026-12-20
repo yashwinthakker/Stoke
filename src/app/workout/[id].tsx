@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
+import { VoiceWorkout, type VoiceBlock } from '@/components/voice-workout';
 import { Overline } from '@/components/ui';
 import {
   deleteSession,
@@ -30,7 +31,7 @@ import {
   type GymSet,
   type Session,
 } from '@/lib/training';
-import { colors, numbers, words } from '@/theme/tokens';
+import { colors, numbers, radius, words } from '@/theme/tokens';
 
 // `done`: sets from a suggested plan start as planned and only count once ticked.
 type SetRow = { key: string; weight: string; reps: string; done: boolean };
@@ -39,7 +40,12 @@ export type PlanItem = { exercise_id: string; sets: number; reps: number; weight
 
 let seq = 0;
 const k = () => `k${seq++}`;
-const blankSet = (from?: SetRow): SetRow => ({ key: k(), weight: from?.weight ?? '', reps: from?.reps ?? '', done: true });
+const blankSet = (from?: SetRow): SetRow => ({
+  key: k(),
+  weight: from?.weight ?? '',
+  reps: from?.reps ?? '',
+  done: true,
+});
 
 function lastTime(exerciseId: string, sessions: Session[], skipId?: string): string | null {
   for (const s of sessions) {
@@ -48,7 +54,7 @@ function lastTime(exerciseId: string, sessions: Session[], skipId?: string): str
     if (!sets.length) continue;
     const top = sets.reduce((a, b) => ((b.weight_kg ?? 0) > (a.weight_kg ?? 0) ? b : a));
     const date = new Date(s.started_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    return `Last time (${date}): ${sets.length} × ${top.reps}${top.weight_kg ? ` · ${top.weight_kg} kg` : ''}`;
+    return `Last time (${date}): ${sets.length} × ${top.reps}${top.weight_kg ? `, ${top.weight_kg} kg` : ''}`;
   }
   return null;
 }
@@ -84,12 +90,14 @@ function Picker({
           value={q}
           onChangeText={setQ}
           placeholder="Search, e.g. squat or back"
-          placeholderTextColor="#5C6470"
+          placeholderTextColor={colors.placeholder}
           style={[words(400), styles.search]}
           autoFocus
           accessibilityLabel="Search exercises"
         />
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled">
           {shown.map((e) => (
             <Pressable
               key={e.id}
@@ -105,7 +113,9 @@ function Picker({
               </Text>
             </Pressable>
           ))}
-          {!shown.length ? <Text style={[words(400), { color: colors.muted, paddingVertical: 16 }]}>No match.</Text> : null}
+          {!shown.length ? (
+            <Text style={[words(400), { color: colors.muted, paddingVertical: 16 }]}>No match.</Text>
+          ) : null}
         </ScrollView>
       </View>
     </Modal>
@@ -123,6 +133,7 @@ export default function WorkoutScreen() {
   const [startedAt, setStartedAt] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [picking, setPicking] = useState(false);
+  const [talking, setTalking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -143,7 +154,12 @@ export default function WorkoutScreen() {
         const map = new Map<string, Block>();
         for (const s of [...existing.gym_sets].sort((a, b) => a.set_number - b.set_number)) {
           const b = map.get(s.exercise_id) ?? { key: k(), exerciseId: s.exercise_id, sets: [] };
-          b.sets.push({ key: k(), weight: s.weight_kg ? String(s.weight_kg) : '', reps: s.reps ? String(s.reps) : '', done: true });
+          b.sets.push({
+            key: k(),
+            weight: s.weight_kg ? String(s.weight_kg) : '',
+            reps: s.reps ? String(s.reps) : '',
+            done: true,
+          });
           map.set(s.exercise_id, b);
         }
         setBlocks([...map.values()]);
@@ -183,9 +199,42 @@ export default function WorkoutScreen() {
   const planned = blocks.reduce((n, b) => n + b.sets.filter((s) => !s.done).length, 0);
 
   const updateSet = (bk: string, sk: string, patch: Partial<SetRow>) =>
-    setBlocks((bs) => bs.map((b) => (b.key !== bk ? b : { ...b, sets: b.sets.map((s) => (s.key === sk ? { ...s, ...patch } : s)) })));
+    setBlocks((bs) =>
+      bs.map((b) => (b.key !== bk ? b : { ...b, sets: b.sets.map((s) => (s.key === sk ? { ...s, ...patch } : s)) })),
+    );
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/train'));
+
+  /** The sets from the last time this exercise was logged, for "same as last time". */
+  function lastSets(exerciseId: string): VoiceBlock['sets'] {
+    for (const s of history) {
+      if (!isNew && s.id === id) continue;
+      const sets = s.gym_sets.filter((x) => x.exercise_id === exerciseId && x.reps);
+      if (sets.length) return sets.map((x) => ({ reps: x.reps, weight_kg: x.weight_kg }));
+    }
+    return [{ reps: null, weight_kg: null }];
+  }
+
+  /** Adds what was said: each exercise becomes a block of sets, ticked as done. */
+  function addSpoken(spoken: VoiceBlock[], created: Exercise[]) {
+    if (created.length) setExercises((xs) => [...xs, ...created].sort((a, b) => a.name.localeCompare(b.name)));
+    setBlocks((bs) => [
+      ...bs,
+      ...spoken.map((v) => ({
+        key: k(),
+        exerciseId: v.exerciseId,
+        sets: (v.sets.some((x) => x.reps != null || x.weight_kg != null) ? v.sets : lastSets(v.exerciseId)).map(
+          (x) => ({
+            key: k(),
+            weight: x.weight_kg != null ? String(x.weight_kg) : '',
+            reps: x.reps != null ? String(x.reps) : '',
+            done: true,
+          }),
+        ),
+      })),
+    ]);
+    setTalking(false);
+  }
 
   async function save() {
     setSaving(true);
@@ -224,7 +273,7 @@ export default function WorkoutScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.header, { paddingTop: insets.top + 8, paddingHorizontal: 16 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 8, paddingHorizontal: 20 }]}>
         <Pressable style={styles.round} onPress={close} accessibilityRole="button" accessibilityLabel="Close">
           <Icon name="close" size={16} color={colors.text} strokeWidth={2.2} />
         </Pressable>
@@ -232,12 +281,16 @@ export default function WorkoutScreen() {
           value={name}
           onChangeText={setName}
           placeholder="Workout name"
-          placeholderTextColor="#5C6470"
+          placeholderTextColor={colors.placeholder}
           style={[words(600), styles.title]}
           accessibilityLabel="Workout name"
         />
         {!isNew ? (
-          <Pressable style={styles.round} onPress={confirmDelete} accessibilityRole="button" accessibilityLabel="Delete workout">
+          <Pressable
+            style={styles.round}
+            onPress={confirmDelete}
+            accessibilityRole="button"
+            accessibilityLabel="Delete workout">
             <Icon name="trash" size={16} color={colors.muted} />
           </Pressable>
         ) : null}
@@ -245,9 +298,6 @@ export default function WorkoutScreen() {
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {loading ? <ActivityIndicator color={colors.fuel} style={{ marginTop: 40 }} /> : null}
-        {!loading && !blocks.length ? (
-          <Text style={[words(400), styles.hint]}>Add your first exercise, then log each set as you go.</Text>
-        ) : null}
 
         {blocks.map((b) => {
           const ex = byId.get(b.exerciseId);
@@ -285,7 +335,7 @@ export default function WorkoutScreen() {
                     onChangeText={(v) => updateSet(b.key, s.key, { weight: v })}
                     keyboardType="decimal-pad"
                     placeholder={ex?.is_bodyweight ? '0' : '–'}
-                    placeholderTextColor="#5C6470"
+                    placeholderTextColor={colors.placeholder}
                     style={[numbers, styles.cell]}
                     accessibilityLabel={`Set ${i + 1} weight`}
                   />
@@ -294,7 +344,7 @@ export default function WorkoutScreen() {
                     onChangeText={(v) => updateSet(b.key, s.key, { reps: v })}
                     keyboardType="number-pad"
                     placeholder="–"
-                    placeholderTextColor="#5C6470"
+                    placeholderTextColor={colors.placeholder}
                     style={[numbers, styles.cell]}
                     accessibilityLabel={`Set ${i + 1} reps`}
                   />
@@ -309,7 +359,9 @@ export default function WorkoutScreen() {
                   <Pressable
                     style={{ width: 22, alignItems: 'center' }}
                     onPress={() =>
-                      setBlocks((bs) => bs.map((x) => (x.key === b.key ? { ...x, sets: x.sets.filter((y) => y.key !== s.key) } : x)))
+                      setBlocks((bs) =>
+                        bs.map((x) => (x.key === b.key ? { ...x, sets: x.sets.filter((y) => y.key !== s.key) } : x)),
+                      )
                     }
                     accessibilityRole="button"
                     accessibilityLabel={`Remove set ${i + 1}`}
@@ -321,7 +373,11 @@ export default function WorkoutScreen() {
               <Pressable
                 style={styles.addSet}
                 onPress={() =>
-                  setBlocks((bs) => bs.map((x) => (x.key === b.key ? { ...x, sets: [...x.sets, blankSet(x.sets[x.sets.length - 1])] } : x)))
+                  setBlocks((bs) =>
+                    bs.map((x) =>
+                      x.key === b.key ? { ...x, sets: [...x.sets, blankSet(x.sets[x.sets.length - 1])] } : x,
+                    ),
+                  )
                 }
                 accessibilityRole="button">
                 <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>+ Add set</Text>
@@ -331,27 +387,42 @@ export default function WorkoutScreen() {
         })}
 
         {!loading ? (
-          <Pressable style={styles.addExercise} onPress={() => setPicking(true)} accessibilityRole="button">
-            <Text style={[words(500), { fontSize: 14, color: colors.muted }]}>+ Add exercise</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: blocks.length ? 4 : 12 }}>
+            <Pressable
+              style={[styles.addButton, !blocks.length && styles.addButtonMain]}
+              onPress={() => setTalking(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Say your sets">
+              <Icon name="mic" size={18} color={blocks.length ? colors.fuel : colors.ink} strokeWidth={2.2} />
+              <Text style={[words(700), { fontSize: 15, color: blocks.length ? colors.text : colors.ink }]}>
+                Say it
+              </Text>
+            </Pressable>
+            <Pressable style={styles.addButton} onPress={() => setPicking(true)} accessibilityRole="button">
+              <Icon name="plus" size={18} color={colors.soft} strokeWidth={2.2} />
+              <Text style={[words(700), { fontSize: 15, color: colors.text }]}>From list</Text>
+            </Pressable>
+          </View>
         ) : null}
         {error ? <Text style={[words(500), { color: colors.recoveryMid }]}>{error}</Text> : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
         <View style={styles.rowBetween}>
-          <Overline>{planned ? `Sets done · ${planned} planned` : 'Sets done'}</Overline>
+          <Overline>{planned ? `Sets done, ${planned} planned` : 'Sets done'}</Overline>
           <Text style={[numbers, { fontSize: 22, color: colors.text }]}>{setCount}</Text>
         </View>
         <Pressable
-          style={[styles.cta, (!setCount || saving) && { opacity: 0.5 }]}
+          style={[styles.cta, (!setCount || saving) && { backgroundColor: colors.raised }]}
           disabled={!setCount || saving}
           onPress={save}
           accessibilityRole="button">
           {saving ? (
             <ActivityIndicator color={colors.ink} />
           ) : (
-            <Text style={[words(700), { fontSize: 16, color: colors.ink }]}>{isNew ? 'Save workout' : 'Save changes'}</Text>
+            <Text style={[words(700), { fontSize: 17, color: setCount ? colors.ink : colors.muted }]}>
+              {isNew ? 'Save workout' : 'Save changes'}
+            </Text>
           )}
         </Pressable>
       </View>
@@ -365,6 +436,7 @@ export default function WorkoutScreen() {
           setPicking(false);
         }}
       />
+      <VoiceWorkout visible={talking} exercises={exercises} onAdd={addSpoken} onClose={() => setTalking(false)} />
     </KeyboardAvoidingView>
   );
 }
@@ -373,23 +445,18 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.ink },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 10 },
   round: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: { flex: 1, fontSize: 20, color: colors.text, paddingVertical: 6 },
-  body: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
-  hint: { fontSize: 14, color: colors.muted, textAlign: 'center', marginTop: 24 },
+  body: { paddingHorizontal: 20, paddingBottom: 24, gap: 10 },
   card: {
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 16,
+    borderRadius: radius.card,
     padding: 14,
     gap: 6,
   },
@@ -420,16 +487,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tickOn: { backgroundColor: colors.fuel, borderColor: colors.fuel },
-  addExercise: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.line,
-    borderRadius: 12,
-    paddingVertical: 14,
+  addButton: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 8,
+    height: 52,
     alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.button,
+    backgroundColor: colors.raised,
   },
-  footer: { backgroundColor: '#0B0C0F', borderTopWidth: 1, borderTopColor: colors.raised, paddingHorizontal: 16, paddingTop: 12, gap: 10 },
-  cta: { height: 50, borderRadius: 14, backgroundColor: colors.fuel, alignItems: 'center', justifyContent: 'center' },
+  addButtonMain: { backgroundColor: colors.fuel },
+  footer: {
+    backgroundColor: colors.ink,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairline,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 10,
+  },
+  cta: {
+    height: 54,
+    borderRadius: radius.button,
+    backgroundColor: colors.fuel,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   search: {
     marginHorizontal: 16,
     marginVertical: 12,

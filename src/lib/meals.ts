@@ -94,7 +94,7 @@ async function newMeal(fields: Partial<Meal>): Promise<string> {
 }
 
 /** Saves a meal described in words (typed or dictated); the AI reads it next. */
-export const logWords = (text: string, source: 'text' | 'voice') => newMeal({ source, raw_input: text.trim() });
+export const logWords = (text: string, source: 'text' | 'voice' | 'siri') => newMeal({ source, raw_input: text.trim() });
 
 /** Shrinks the photo, saves the meal, and uploads the photo to the private bucket. */
 export async function logPhoto(uri: string, note?: string): Promise<string> {
@@ -164,6 +164,38 @@ export async function favourites(): Promise<Favourite[]> {
 export async function saveFavourite(name: string, items: FoodDraft[]) {
   const { error } = await supabase.from('favourites').insert({ name: name.slice(0, 40), items });
   if (error) throw new Error(error.message);
+}
+
+/** Ready meals from the last `days` days, for learning habits. */
+export async function recentMeals(days = 21): Promise<Meal[]> {
+  const since = new Date(Date.now() - days * 86_400_000).toLocaleDateString('en-CA');
+  const { data, error } = await supabase
+    .from('meals')
+    .select(MEAL_SELECT)
+    .eq('status', 'ready')
+    .gte('day', since)
+    .order('eaten_at');
+  if (error) throw new Error(error.message);
+  return (data as Meal[]).map(normalise);
+}
+
+/** One tap: logs a meal the app learned you eat often, already filled in. */
+export async function logAgain(name: string, items: FoodDraft[]): Promise<string> {
+  const id = await newMeal({ source: 'favourite', status: 'ready', title: name });
+  // Copy only the food fields, never the old rows' ids.
+  const clean = items.map(({ name: n, portion, grams, kcal, protein_g, carbs_g, fat_g, fibre_g, confidence }) => ({
+    name: n,
+    portion,
+    grams,
+    kcal,
+    protein_g,
+    carbs_g,
+    fat_g,
+    fibre_g,
+    confidence,
+  }));
+  await saveMeal(id, clean, name);
+  return id;
 }
 
 /** One tap: logs a saved meal again, already filled in. */

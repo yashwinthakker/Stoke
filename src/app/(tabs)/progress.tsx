@@ -19,7 +19,14 @@ const letter = (day: string) => LETTERS[new Date(`${day}T12:00:00Z`).getUTCDay()
 function Check() {
   return (
     <Svg width={14} height={14} viewBox="0 0 24 24">
-      <Path d="M5 12l5 5 9-10" stroke={colors.ink} strokeWidth={3} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <Path
+        d="M5 12l5 5 9-10"
+        stroke={colors.ink}
+        strokeWidth={3}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </Svg>
   );
 }
@@ -35,7 +42,11 @@ function ScoreBars({ days, today }: { days: DaySummary[]; today: string }) {
           const isBest = !isToday && d.score != null && d.score === best && best > 0;
           const h = Math.max(d.score ? 4 : 0, (d.score ?? 0) * 0.9);
           return (
-            <View key={d.day} style={styles.barCol} accessible accessibilityLabel={`${d.day}: Fuel Score ${d.score ?? 'not logged'}`}>
+            <View
+              key={d.day}
+              style={styles.barCol}
+              accessible
+              accessibilityLabel={`${d.day}: Fuel score ${d.score ?? 'not logged'}`}>
               {!compact && d.score != null ? (
                 <Text style={[numbers, { fontSize: 13, color: isBest ? colors.text : colors.muted }]}>{d.score}</Text>
               ) : null}
@@ -44,7 +55,12 @@ function ScoreBars({ days, today }: { days: DaySummary[]; today: string }) {
                   styles.bar,
                   { height: h, borderRadius: compact ? 3 : 6 },
                   isToday
-                    ? { borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.fuel, backgroundColor: 'transparent' }
+                    ? {
+                        borderWidth: 1.5,
+                        borderStyle: 'dashed',
+                        borderColor: colors.fuel,
+                        backgroundColor: 'transparent',
+                      }
                     : { backgroundColor: isBest ? colors.fuel : '#1F6B4C' },
                 ]}
               />
@@ -62,7 +78,11 @@ function ScoreBars({ days, today }: { days: DaySummary[]; today: string }) {
         </View>
       ) : (
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={[words(400), styles.axis, { flex: 0 }]}>{days[0] ? new Date(`${days[0].day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</Text>
+          <Text style={[words(400), styles.axis, { flex: 0 }]}>
+            {days[0]
+              ? new Date(`${days[0].day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+              : ''}
+          </Text>
           <Text style={[words(400), styles.axis, { flex: 0 }]}>Today</Text>
         </View>
       )}
@@ -104,7 +124,12 @@ export default function ProgressScreen() {
   const burned = balanced.reduce((a, d) => a + (d.kcalBurned ?? 0), 0);
   const balance = eaten - burned;
   const goal = profile?.goal;
-  const onTrack = goal === 'lose_fat' ? balance < 0 : goal === 'build_muscle' ? balance > 0 : Math.abs(balance) < 350 * balanced.length;
+  const onTrack =
+    goal === 'lose_fat'
+      ? balance < 0
+      : goal === 'build_muscle'
+        ? balance > 0
+        : Math.abs(balance) < 350 * balanced.length;
 
   // Personal bests across the loaded history.
   let proteinRun = 0;
@@ -119,40 +144,56 @@ export default function ProgressScreen() {
     if (w.daysLogged >= 4 && w.avgScore != null) bestWeek = Math.max(bestWeek, Math.round(w.avgScore));
   }
 
+  const loggedDays = (history ?? []).filter((d) => d.logged).length;
+  const early = !!history && loggedDays < 3;
   const delta = stats.avgScore != null && before.avgScore != null ? Math.round(stats.avgScore - before.avgScore) : null;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.ink }} contentContainerStyle={[styles.page, { paddingTop: insets.top + 12 }]}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.ink }}
+      contentContainerStyle={[styles.page, { paddingTop: insets.top + 12 }]}>
       <View style={styles.header}>
         <View style={{ gap: 2 }}>
           <Link href="/history" asChild>
             <Pressable accessibilityRole="link">
-              <Overline>{range === 'week' ? 'Last 7 days' : 'Last 30 days'} · history ›</Overline>
+              <Overline>{range === 'week' ? 'Last 7 days' : 'Last 30 days'}, history ›</Overline>
             </Pressable>
           </Link>
           <Text style={[words(600), styles.title]} accessibilityRole="header">
             Progress
           </Text>
         </View>
-        <View style={styles.segment} accessibilityRole="tablist">
-          {(['week', 'month'] as const).map((r) => (
-            <Pressable
-              key={r}
-              onPress={() => setRange(r)}
-              style={[styles.segBtn, range === r && styles.segOn]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: range === r }}>
-              <Text style={[words(600), { fontSize: 12, color: range === r ? colors.text : colors.muted }]}>
-                {r === 'week' ? 'Week' : 'Month'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        {!early ? (
+          <View style={styles.segment} accessibilityRole="tablist">
+            {(['week', 'month'] as const).map((r) => (
+              <Pressable
+                key={r}
+                onPress={() => setRange(r)}
+                style={[styles.segBtn, range === r && styles.segOn]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: range === r }}>
+                <Text style={[words(600), { fontSize: 12, color: range === r ? colors.text : colors.muted }]}>
+                  {r === 'week' ? 'Week' : 'Month'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
       </View>
 
       {!history ? <ActivityIndicator color={colors.fuel} style={{ marginTop: 30 }} /> : null}
 
-      {history ? (
+      {early ? (
+        // Until three days are logged there's nothing to compare, so one line instead of zeros.
+        <View style={[styles.card, { gap: 6 }]}>
+          <Text style={[words(600), { fontSize: 17, color: colors.text }]}>
+            {loggedDays === 0 ? 'Log a meal to start your streak.' : `${loggedDays} of 3 days logged.`}
+          </Text>
+          <Text style={[words(400), styles.small]}>Your trends show up after three days.</Text>
+        </View>
+      ) : null}
+
+      {history && !early ? (
         <>
           <View style={[styles.card, { gap: 12 }]}>
             <View style={styles.rowBetween}>
@@ -162,7 +203,7 @@ export default function ProgressScreen() {
                   <Text style={[numbers, { fontSize: 30, lineHeight: 32, color: colors.text }]}>
                     {st.current} {st.current === 1 ? 'day' : 'days'}
                   </Text>
-                  <Text style={[words(400), styles.small]}>Logging streak · best {st.best}</Text>
+                  <Text style={[words(400), styles.small]}>Logging streak, best {st.best}</Text>
                 </View>
               </View>
             </View>
@@ -183,7 +224,9 @@ export default function ProgressScreen() {
                       accessibilityLabel={`${d.day}: ${d.logged ? 'logged' : 'not logged'}`}>
                       {d.logged ? <Check /> : null}
                     </View>
-                    <Text style={[words(400), { fontSize: 11, color: isToday ? colors.text : colors.muted }]}>{letter(d.day)}</Text>
+                    <Text style={[words(400), { fontSize: 11, color: isToday ? colors.text : colors.muted }]}>
+                      {letter(d.day)}
+                    </Text>
                   </View>
                 );
               })}
@@ -192,13 +235,13 @@ export default function ProgressScreen() {
 
           <View style={[styles.card, { gap: 10 }]}>
             <View style={[styles.rowBetween, { alignItems: 'baseline' }]}>
-              <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Fuel Score</Text>
+              <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Fuel score</Text>
               <Text style={[words(400), styles.small, { fontSize: 12 }]}>
                 avg{' '}
                 <Text style={[numbers, { fontSize: 18, color: colors.text }]}>
                   {stats.avgScore != null ? Math.round(stats.avgScore) : '–'}
                 </Text>
-                {delta != null ? ` · ${delta >= 0 ? 'up' : 'down'} ${Math.abs(delta)}` : ''}
+                {delta != null ? `, ${delta >= 0 ? 'up' : 'down'} ${Math.abs(delta)}` : ''}
               </Text>
             </View>
             {targets ? (
@@ -206,7 +249,7 @@ export default function ProgressScreen() {
             ) : (
               <Pressable onPress={() => router.push('/setup')} accessibilityRole="button">
                 <Text style={[words(400), styles.small, { fontSize: 13 }]}>
-                  Set your goal to get a Fuel Score for each day. <Text style={{ color: colors.fuel }}>Set goal ›</Text>
+                  Set your goal to get a Fuel score for each day. <Text style={{ color: colors.fuel }}>Set goal ›</Text>
                 </Text>
               </Pressable>
             )}
@@ -222,12 +265,12 @@ export default function ProgressScreen() {
                     {fmt(Math.abs(balance))} kcal
                   </Text>
                   <Text style={[words(400), styles.small, { fontSize: 12 }]}>
-                    Eaten {fmt(eaten)} · burned {fmt(burned)} · {balanced.length} {balanced.length === 1 ? 'day' : 'days'}
+                    Eaten {fmt(eaten)}, burned {fmt(burned)}, {balanced.length} {balanced.length === 1 ? 'day' : 'days'}
                   </Text>
                 </>
               ) : (
                 <Text style={[words(400), styles.small, { fontSize: 13, marginTop: 4 }]}>
-                  Shows once you have days with both meals logged and WHOOP connected.
+                  Shows once you have days with both meals logged and Apple Health connected.
                 </Text>
               )}
             </View>
@@ -245,7 +288,7 @@ export default function ProgressScreen() {
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {[
               ['Longest streak', `${st.best} ${st.best === 1 ? 'day' : 'days'}`],
-              ['Protein in a row', `${proteinBest} ${proteinBest === 1 ? 'day' : 'days'}`],
+              ['Protein streak', `${proteinBest} ${proteinBest === 1 ? 'day' : 'days'}`],
               ['Best week', bestWeek ? `${bestWeek} avg` : '–'],
             ].map(([label, value]) => (
               <View key={label} style={styles.tile}>
@@ -259,18 +302,29 @@ export default function ProgressScreen() {
             <Overline>This {range === 'week' ? 'week' : 'month'}</Overline>
             <Text style={[words(400), { fontSize: 13, lineHeight: 19, color: colors.soft }]}>
               {stats.daysLogged} of {n} days logged
-              {stats.avgKcal != null ? ` · avg ${fmt(stats.avgKcal)} kcal` : ''}
-              {stats.avgProtein != null ? ` · ${Math.round(stats.avgProtein)} g protein` : ''}
-              {` · protein target hit ${stats.proteinHitDays}×`}
-              {stats.workouts ? ` · ${stats.workouts} gym ${stats.workouts === 1 ? 'session' : 'sessions'}` : ''}
-              {stats.avgRecovery != null ? ` · avg recovery ${Math.round(stats.avgRecovery)}%` : ''}
+              {stats.avgKcal != null ? `, avg ${fmt(stats.avgKcal)} kcal` : ''}
+              {stats.avgProtein != null ? `, ${Math.round(stats.avgProtein)} g protein` : ''}
+              {`, protein target hit ${stats.proteinHitDays}×`}
+              {stats.workouts ? `, ${stats.workouts} gym ${stats.workouts === 1 ? 'session' : 'sessions'}` : ''}
+              {stats.avgRecovery != null ? `, avg readiness ${Math.round(stats.avgRecovery)}%` : ''}
             </Text>
           </View>
 
           <Pressable style={styles.share} onPress={() => router.push('/share')} accessibilityRole="button">
             <Svg width={18} height={18} viewBox="0 0 24 24">
-              <Path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z" stroke={colors.ink} strokeWidth={2} fill="none" />
-              <Path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM17.5 6.5h.01" stroke={colors.ink} strokeWidth={2} fill="none" strokeLinecap="round" />
+              <Path
+                d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"
+                stroke={colors.ink}
+                strokeWidth={2}
+                fill="none"
+              />
+              <Path
+                d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM17.5 6.5h.01"
+                stroke={colors.ink}
+                strokeWidth={2}
+                fill="none"
+                strokeLinecap="round"
+              />
             </Svg>
             <Text style={[words(600), { fontSize: 15, color: colors.ink }]}>Share to Instagram Story</Text>
           </Pressable>
@@ -281,13 +335,26 @@ export default function ProgressScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
+  page: { paddingHorizontal: 20, paddingBottom: 112, gap: 12 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   title: { fontSize: 24, letterSpacing: -0.3, color: colors.text },
-  segment: { flexDirection: 'row', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 3 },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 10,
+    padding: 3,
+  },
   segBtn: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 7 },
   segOn: { backgroundColor: colors.line },
-  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: 18, padding: 16 },
+  card: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    borderRadius: 18,
+    padding: 16,
+  },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   small: { fontSize: 11, color: colors.muted },
   dot: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
@@ -295,6 +362,23 @@ const styles = StyleSheet.create({
   barCol: { flex: 1, alignItems: 'stretch', justifyContent: 'flex-end', gap: 4 },
   bar: { width: '100%' },
   axis: { flex: 1, textAlign: 'center', fontSize: 11, color: colors.muted },
-  tile: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
-  share: { height: 46, borderRadius: 14, backgroundColor: colors.text, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  tile: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+  },
+  share: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: colors.text,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
 });

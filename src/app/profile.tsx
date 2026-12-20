@@ -1,9 +1,10 @@
-import { Link, router } from 'expo-router';
+import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { ComingSoon } from '@/components/coming-soon';
 import { Card, Overline } from '@/components/ui';
+import { useHealth } from '@/lib/health';
 import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import { GOALS } from '@/lib/targets';
@@ -74,6 +75,41 @@ function StatusLine({ color, text }: { color: string; text: string }) {
   );
 }
 
+function HealthCard() {
+  const { available, connected, busy, lastSyncedAt, message, connect, sync } = useHealth();
+  return (
+    <Card style={{ gap: 12 }}>
+      <Overline>Apple Health</Overline>
+      {!available ? (
+        <Text style={[words(400), styles.note]}>
+          Apple Health works in the Stoke app itself (TestFlight or the App Store), not in Expo Go or the web preview.
+        </Text>
+      ) : connected ? (
+        <>
+          <StatusLine
+            color={message ? colors.recoveryMid : colors.fuel}
+            text={`Connected, synced ${lastSyncedAt ? timeAgo(new Date(lastSyncedAt).toISOString()) : 'when the app opens'}`}
+          />
+          <Button label="Sync now" onPress={sync} busy={busy === 'syncing'} disabled={!!busy} />
+          <Text style={[words(400), styles.note]}>
+            To change what Stoke can read, open the Health app, tap your picture, then Apps, then Stoke. Stoke only
+            reads; it never changes anything in Apple Health.
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text style={[words(400), styles.note]}>
+            Connect Apple Health so Stoke can use your sleep, workouts, heart rate variability and calories burned, from
+            Apple Watch or any app that saves to Health.
+          </Text>
+          <Button label="Connect Apple Health" onPress={connect} busy={busy === 'connecting'} disabled={!!busy} />
+        </>
+      )}
+      {message ? <Text style={[words(500), styles.note, { color: colors.recoveryMid }]}>{message}</Text> : null}
+    </Card>
+  );
+}
+
 function WhoopCard() {
   const { loading, status, busy, message, connect, sync, disconnect } = useWhoop();
   const connected = !!status?.connected;
@@ -87,9 +123,11 @@ function WhoopCard() {
         <>
           <StatusLine
             color={status?.lastError ? colors.recoveryMid : colors.fuel}
-            text={`Connected · synced ${timeAgo(status?.lastSyncedAt ?? null)}`}
+            text={`Connected, synced ${timeAgo(status?.lastSyncedAt ?? null)}`}
           />
-          {status?.lastError ? <Text style={[words(400), styles.note]}>Last sync problem: {status.lastError}</Text> : null}
+          {status?.lastError ? (
+            <Text style={[words(400), styles.note]}>Last sync problem: {status.lastError}</Text>
+          ) : null}
           <View style={styles.buttons}>
             <Button label="Sync now" onPress={sync} busy={busy === 'syncing'} disabled={!!busy} half />
             <Button
@@ -126,19 +164,36 @@ function GoalCard() {
         <StatusLine color={colors.muted} text="Checking…" />
       ) : goal && targets ? (
         <>
-          <Text style={[words(600), styles.text]}>{goal.label}</Text>
+          {profile?.goals?.length ? (
+            <View style={{ gap: 4 }}>
+              {profile.goals.map((g, i) => (
+                <Text key={i} style={[words(600), styles.text]}>
+                  {g.title}
+                </Text>
+              ))}
+            </View>
+          ) : (
+            <Text style={[words(600), styles.text]}>{goal.label}</Text>
+          )}
           <Text style={[words(400), styles.note]}>
-            {targets.kcal.toLocaleString('en-US')} kcal · P {targets.protein} g · C {targets.carbs} g · F {targets.fat} g a day,
-            plus a strain bonus on hard days.{' '}
-            {profile?.targets_manual ? 'You set these by hand.' : 'Updated automatically as WHOOP learns your burn.'}
+            {targets.kcal.toLocaleString('en-US')} kcal, P {targets.protein} g, C {targets.carbs} g, F {targets.fat} g a
+            day, plus extra on hard days.{' '}
+            {profile?.targets_manual
+              ? 'You set these by hand.'
+              : 'Updated automatically as Apple Health learns your burn.'}
           </Text>
         </>
       ) : (
         <Text style={[words(400), styles.note]}>Set your goal to get daily calorie and macro targets.</Text>
       )}
       <View style={styles.buttons}>
-        <Link href="/setup" asChild>
-          <Button label={goal ? 'Change goal' : 'Set your goal'} kind={goal ? 'secondary' : 'primary'} half onPress={() => {}} />
+        <Link href={{ pathname: '/setup', params: { start: 'goals', only: 'goals' } }} asChild>
+          <Button
+            label={goal ? 'Change goals' : 'Set your goals'}
+            kind={goal ? 'secondary' : 'primary'}
+            half
+            onPress={() => {}}
+          />
         </Link>
         {goal && targets ? (
           <Link href="/targets" asChild>
@@ -163,7 +218,7 @@ function GoalCard() {
 }
 
 function AccountCard() {
-  const { session, error } = useSession();
+  const { session, error, signOut } = useSession();
   const guest = session?.user.is_anonymous;
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -178,14 +233,13 @@ function AccountCard() {
       setDeleting(false);
       return;
     }
-    // Start over with a fresh, empty guest account.
+    // Back to the welcome screen.
     await supabase.auth.signOut();
-    await supabase.auth.signInAnonymously();
-    router.replace('/');
   }
 
   function askToDelete() {
-    const message = 'This permanently deletes your meals, photos, workouts, coach chats, goal and WHOOP connection. It cannot be undone.';
+    const message =
+      'This permanently deletes your meals, photos, workouts, coach chats, goal and the health data saved in Stoke. It cannot be undone. Apple Health itself is not changed.';
     if (Platform.OS === 'web') return setConfirming(true);
     Alert.alert('Delete account and all data?', message, [
       { text: 'Cancel', style: 'cancel' },
@@ -198,16 +252,24 @@ function AccountCard() {
       <Overline>Account</Overline>
       <StatusLine
         color={session ? colors.fuel : colors.recoveryLow}
-        text={session ? (guest ? 'Guest account on this phone' : session.user.email ?? 'Signed in') : `Not signed in${error ? `: ${error}` : ''}`}
+        text={
+          session
+            ? guest
+              ? 'Guest account (testing only)'
+              : `Signed in with Apple${session.user.email ? `, ${session.user.email}` : ''}`
+            : `Not signed in${error ? `: ${error}` : ''}`
+        }
       />
       {guest ? (
         <Text style={[words(400), styles.note]}>
-          Sign in with Apple arrives with the App Store build. Your guest data will move across then.
+          Guest accounts exist only for testing. Sign out and use Sign in with Apple for a real account.
         </Text>
       ) : null}
+      <Button label="Sign out" kind="secondary" onPress={signOut} />
       {confirming ? (
         <Text style={[words(500), styles.note, { color: colors.recoveryMid }]}>
-          This permanently deletes your meals, photos, workouts, coach chats, goal and WHOOP connection. Tap again to confirm.
+          This permanently deletes your meals, photos, workouts, coach chats, goal and the health data saved in Stoke.
+          Tap again to confirm.
         </Text>
       ) : null}
       <Button
@@ -249,7 +311,7 @@ function BackOfficeCard() {
           backend.state === 'checking'
             ? 'Checking…'
             : backend.state === 'ok'
-              ? `Connected · ${backend.exercises} exercises in the catalogue`
+              ? `Connected, ${backend.exercises} exercises in the catalogue`
               : `Not connected: ${backend.message}`
         }
       />
@@ -257,14 +319,32 @@ function BackOfficeCard() {
   );
 }
 
+/** How to log by voice without opening Stoke. */
+function SiriCard() {
+  return (
+    <Card style={{ gap: 6 }}>
+      <Overline>Siri</Overline>
+      <Text style={[words(600), styles.text]}>“Hey Siri, log food in Stoke”</Text>
+      <Text style={[words(400), { fontSize: 14, lineHeight: 20, color: colors.muted }]}>
+        Or “log a workout in Stoke”. Say what you had or did, and Siri logs it. You can also add it to the Action button
+        in Settings.
+      </Text>
+    </Card>
+  );
+}
+
 export default function ProfileScreen() {
   return (
-    <ComingSoon
-      title="Profile"
-      phase="Coming with the App Store build"
-      description="Sign in with Apple, notification and Siri settings arrive with the App Store build."
-      dismiss="back">
+    <ComingSoon title="Profile" phase="Settings" description="Notifications arrive in a later build." dismiss="back">
       <GoalCard />
+      <Link href="/exercises" asChild>
+        <Pressable style={styles.linkRow} accessibilityRole="button">
+          <Text style={[words(600), styles.text]}>Your exercises</Text>
+          <Text style={[words(400), { fontSize: 18, color: colors.muted }]}>›</Text>
+        </Pressable>
+      </Link>
+      <SiriCard />
+      <HealthCard />
       <WhoopCard />
       <AccountCard />
       <BackOfficeCard />
@@ -278,6 +358,14 @@ const styles = StyleSheet.create({
   text: { flex: 1, fontSize: 15, color: colors.text },
   note: { fontSize: 13, lineHeight: 19, color: colors.muted },
   buttons: { flexDirection: 'row', gap: 10 },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+  },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4 },
   button: { minHeight: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   half: { flex: 1 },

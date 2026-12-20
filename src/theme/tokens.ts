@@ -6,36 +6,50 @@ import { Platform, type TextStyle } from 'react-native';
  * changes the whole app.
  */
 export const colors = {
-  ink: '#08090B', // screen background
-  surface: '#121418', // cards
-  raised: '#1A1D23', // chips and tiles inside cards
-  line: '#262A31', // borders and empty bar tracks
-  hairline: '#1E2127', // dividers between rows
-  text: '#F5F7FA',
-  muted: '#9AA3AF',
-  soft: '#C9D0D9', // secondary text on dark tinted cards
+  // Ember (approved 20 Dec 2026): warm charcoal ground, cards lifted by colour alone.
+  ink: '#1F1C1A', // screen background
+  inkTop: '#252120', // top of the screen background fade
+  surface: '#2A2623', // cards
+  raised: '#3B3531', // chips, tiles and tracks inside cards
+  line: '#3B3531', // empty ring and bar tracks
+  hairline: '#36302C', // dividers between rows
+  text: '#F3EEE7',
+  muted: '#A39B92',
+  placeholder: '#7A7169', // hint text inside empty fields
+  soft: '#C9C0B6', // secondary text on tinted cards
 
-  fuel: '#3BF0A0', // brand green; also calories
-  fuelDeep: '#0E2219', // green-tinted card
-  fuelBorder: '#1D5A3E',
-  protein: '#5EA8FF',
-  carbs: '#FFB547',
-  fat: '#FF6FA0',
-  streak: '#FF8A3D',
-  streakDeep: '#24170D',
-  streakBorder: '#5A3216',
+  // One brand colour: ember, for the fuel gauge and main buttons only.
+  ember: '#FF6B2C',
+  emberText: '#FF8A55',
+  emberTint: '#3A2418',
+  fuel: '#FF6B2C', // older name for ember, kept so every screen picks it up
+  fuelDeep: '#3A2418',
+  fuelBorder: '#5A3420',
 
-  recoveryLow: '#FF5A5A',
-  recoveryMid: '#FFC233',
-  recoveryHigh: '#3BF0A0',
+  // Food colours for the macros, and one colour per measure.
+  protein: '#8BD17C', // cardamom
+  carbs: '#F7B32B', // saffron
+  fat: '#C287E8', // plum
+  sleep: '#8C9EFF',
+  load: '#FF8A55', // training
+  streak: '#FF8A55',
+  streakDeep: '#3A2418',
+  streakBorder: '#5A3420',
+
+  // Status: good, middling, low.
+  good: '#6ED39A',
+  middling: '#F7B32B',
+  low: '#FF6B5B',
+  recoveryHigh: '#6ED39A',
+  recoveryMid: '#F7B32B',
+  recoveryLow: '#FF6B5B',
 } as const;
 
-export const radius = { chip: 999, card: 18, tile: 12, button: 14 } as const;
+export const radius = { chip: 999, card: 20, tile: 14, button: 16 } as const;
 
 export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 20, xxl: 24 } as const;
 
 /** Fonts that must be loaded before the first screen shows. */
-export { BarlowSemiCondensed_600SemiBold } from '@expo-google-fonts/barlow-semi-condensed/600SemiBold';
 export { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
 export { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 export { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
@@ -61,17 +75,24 @@ export function words(weight: Weight = 400): TextStyle {
   return { fontFamily: interFamily[weight] };
 }
 
-/** Numbers: Barlow Semi Condensed with digits that line up in columns. */
+/** Numbers: wide, extra-bold Archivo (cut by scripts/cut-archivo.py), digits lined up in columns. */
+export const NUMBERS_FONT = 'ArchivoExpanded_800';
 export const numbers: TextStyle = {
-  fontFamily: 'BarlowSemiCondensed_600SemiBold',
+  fontFamily: NUMBERS_FONT,
+  letterSpacing: -0.4,
   fontVariant: ['tabular-nums'],
 };
 
-/** Small uppercase label, e.g. "FUEL LEFT". */
+/** Small quiet label above a group, in sentence case, e.g. "Recent workouts". */
 export const overline: TextStyle = {
-  ...words(600),
-  fontSize: 11,
-  letterSpacing: 1.2,
-  textTransform: 'uppercase',
+  ...words(500),
+  fontSize: 13,
   color: colors.muted,
+};
+
+/** Card, tile and row titles, in sentence case like every label. */
+export const label: TextStyle = {
+  ...words(600),
+  fontSize: 15,
+  color: colors.text,
 };

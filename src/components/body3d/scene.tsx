@@ -2,16 +2,46 @@
 /* eslint-disable react-hooks/immutability, react/no-unknown-property --
    3D scenes animate by changing three.js objects every frame (useFrame), which these
    React rules don't model; the props below are three.js properties, not DOM ones. */
-// The 3D scene shared by the phone and web versions: the base figure, the muscles with a
-// fibre texture (red in Anatomy view, coloured by load in Load view), gentle animation
-// toward the chosen view, and taps on muscles.
+// The 3D scene shared by the phone and web versions: a translucent body lit at its edges,
+// with the muscles lit on the skin itself, pixel by pixel, from a muscle mask baked by
+// scripts/bake-body.py (colour by load, or all lit in Anatomy view; a darker seam between
+// neighbouring muscles). A faint ring under the feet, gentle animation toward the chosen
+// muscle or group, and taps on the skin pick the muscle under the finger.
 import './polyfill';
 
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef, type MutableRefObject } from 'react';
-import { DataTexture, RepeatWrapping, RGBAFormat, type Group, type Texture } from 'three';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DataTexture,
+  LinearFilter,
+  NearestFilter,
+  RedFormat,
+  RGBAFormat,
+  ShaderMaterial,
+  UnsignedByteType,
+  type Group,
+} from 'three';
 
-import { ANATOMY_RED, FACING_ROT, focusOf, LOAD_COLORS, loadColor, MUSCLE_SHAPES, rotateY, type Vec3 } from './model';
+import { muscleDef } from '@/lib/muscles';
+
+import {
+  ANATOMY_GLOW,
+  BODIES,
+  FACING_ROT,
+  focusOf,
+  LOAD_COLORS,
+  loadState,
+  MUSCLE_SHAPES,
+  rotateY,
+  type BodySex,
+  type LoadState,
+  type MuscleShape,
+  type Vec3,
+} from './model';
 
 export type SceneControl = {
   /** Body turn set by dragging (radians). */
@@ -21,118 +51,205 @@ export type SceneControl = {
 
 export type BodyView = 'load' | 'anatomy';
 
-const BASE = LOAD_COLORS.base;
+const RIM = '#B9C4FF';
+const FILL = '#6C78C9';
+const EMBER = '#FF6B2C';
+// How strongly each state lights its muscles: fresh stays faint so loaded ones stand out.
+const STRENGTH: Record<LoadState | 'anatomy', number> = { fresh: 0.3, working: 0.75, loaded: 1, anatomy: 0.55 };
+const PULSE_SECONDS = 0.7;
+const NOT_MUSCLE = 254;
 
-/** Muscle-fibre texture: fine lengthwise stripes with a little irregularity, drawn in code. */
-function fibreTexture(): Texture {
-  const w = 128;
-  const h = 64;
-  const data = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const u = x / w;
-      const wobble = Math.sin(y * 0.35 + x * 0.05) * 0.4;
-      const stripe = 0.5 + 0.5 * Math.sin((u * 40 + wobble) * Math.PI * 2);
-      const grain = Math.abs((x * 73856093) ^ (y * 19349663)) % 17;
-      const v = Math.min(255, Math.round(255 * (0.72 + 0.22 * stripe + grain * 0.004)));
-      const i = (y * w + x) * 4;
-      data[i] = v;
-      data[i + 1] = v;
-      data[i + 2] = v;
-      data[i + 3] = 255;
-    }
+/** Where to look for a whole group (chest, back...): the middle of its muscles on the side most of them face. */
+function groupFocus(
+  group: string,
+  sex: BodySex,
+): { facing: MuscleShape['facing']; pos: Vec3; distance: number } | null {
+  const shapes = MUSCLE_SHAPES.filter((m) => muscleDef(m.id)?.group === group);
+  if (!shapes.length) return null;
+  const count = (f: MuscleShape['facing']) => shapes.filter((m) => m.facing === f).length;
+  const facing = (['front', 'back', 'side'] as const).reduce((a, f) => (count(f) > count(a) ? f : a), 'front');
+  const pts = shapes.filter((m) => m.facing === facing).map((m) => focusOf(m, sex).pos);
+  const avg = (i: 0 | 1 | 2) => pts.reduce((a, p) => a + p[i], 0) / pts.length;
+  const spread = Math.max(...pts.map((p) => Math.abs(p[1] - avg(1))));
+  return { facing, pos: [0, avg(1), avg(2)], distance: Math.min(2.2, 1.35 + spread * 1.6) };
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Base64 to bytes, without relying on atob (not on every JS engine). */
+function bytes(text: string): Uint8Array {
+  const pad = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0;
+  const out = new Uint8Array((text.length / 4) * 3 - pad);
+  let o = 0;
+  for (let i = 0; i < text.length; i += 4) {
+    const n =
+      (B64.indexOf(text[i]) << 18) |
+      (B64.indexOf(text[i + 1]) << 12) |
+      ((B64.indexOf(text[i + 2]) & 63) << 6) |
+      (B64.indexOf(text[i + 3]) & 63);
+    if (o < out.length) out[o++] = (n >> 16) & 255;
+    if (o < out.length) out[o++] = (n >> 8) & 255;
+    if (o < out.length) out[o++] = n & 255;
   }
-  const t = new DataTexture(data, w, h, RGBAFormat);
-  t.wrapS = RepeatWrapping;
-  t.wrapT = RepeatWrapping;
+  return out;
+}
+
+/** The mask is stored as (value, run length) pairs. */
+function unrle(data: Uint8Array, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  let o = 0;
+  for (let i = 0; i + 1 < data.length; i += 2) {
+    out.fill(data[i], o, o + data[i + 1]);
+    o += data[i + 1];
+  }
+  return out;
+}
+
+function texture(
+  data: Uint8Array,
+  w: number,
+  h: number,
+  format: typeof RedFormat | typeof RGBAFormat,
+  smooth: boolean,
+) {
+  const t = new DataTexture(data, w, h, format, UnsignedByteType);
+  t.magFilter = smooth ? LinearFilter : NearestFilter;
+  t.minFilter = smooth ? LinearFilter : NearestFilter;
+  t.generateMipmaps = false;
+  t.flipY = false;
   t.needsUpdate = true;
   return t;
 }
 
-// In Anatomy view the body underneath is a deep muscle red, so gaps read as muscle too.
-const ANATOMY_BASE = '#5C1F1C';
-
-function Part({
-  pos,
-  scale = [1, 1, 1],
-  rotZ = 0,
-  color = BASE,
-  children,
-}: {
-  pos: Vec3;
-  scale?: Vec3;
-  rotZ?: number;
-  color?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <mesh position={pos} scale={scale} rotation={[0, 0, rotZ]}>
-      {children}
-      <meshStandardMaterial color={color} roughness={0.85} metalness={0.05} />
-    </mesh>
-  );
+/** Everything one body needs: its mesh, its muscle mask, and a palette of one colour per piece. */
+function bodyParts(sex: BodySex) {
+  const b = BODIES[sex];
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(bytes(b.positions).buffer), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(bytes(b.normals).buffer), 3));
+  g.setAttribute('uv', new BufferAttribute(new Uint16Array(bytes(b.uvs).buffer), 2, true));
+  const raw = bytes(b.indices).buffer;
+  g.setIndex(new BufferAttribute(b.index === 'Uint16Array' ? new Uint16Array(raw) : new Uint32Array(raw), 1));
+  g.computeBoundingSphere();
+  const mask = unrle(bytes(b.mask), b.maskSize * b.maskSize);
+  const pieces = b.pieceMuscle.length;
+  const palette = new Uint8Array(pieces * 4);
+  return {
+    geometry: g,
+    mask,
+    pieceMuscle: b.pieceMuscle,
+    maskTex: texture(mask, b.maskSize, b.maskSize, RedFormat, false),
+    glowTex: texture(bytes(b.glow), b.glowSize, b.glowSize, RedFormat, true),
+    palette,
+    paletteTex: texture(palette, pieces, 1, RGBAFormat, false),
+    maskSize: b.maskSize,
+  };
 }
 
-function BaseFigure({ view }: { view: BodyView }) {
-  const c = view === 'anatomy' ? ANATOMY_BASE : BASE;
-  return (
-    <group>
-      <Part color={c} pos={[0, 1.66, 0]}>
-        <sphereGeometry args={[0.11, 32, 24]} />
-      </Part>
-      <Part color={c} pos={[0, 1.54, 0]}>
-        <cylinderGeometry args={[0.05, 0.055, 0.1, 20]} />
-      </Part>
-      <Part color={c} pos={[0, 1.22, 0]} scale={[1.25, 1, 0.72]}>
-        <capsuleGeometry args={[0.17, 0.36, 12, 24]} />
-      </Part>
-      <Part color={c} pos={[0, 0.93, 0]} scale={[1.15, 0.8, 0.8]}>
-        <sphereGeometry args={[0.16, 32, 24]} />
-      </Part>
-      {[1, -1].map((s) => (
-        <group key={s}>
-          <Part color={c} pos={[0.31 * s, 1.24, 0]} rotZ={0.15 * s}>
-            <capsuleGeometry args={[0.05, 0.24, 8, 16]} />
-          </Part>
-          <Part color={c} pos={[0.36 * s, 0.96, 0]} rotZ={0.08 * s}>
-            <capsuleGeometry args={[0.042, 0.24, 8, 16]} />
-          </Part>
-          <Part color={c} pos={[0.385 * s, 0.78, 0]}>
-            <sphereGeometry args={[0.045, 16, 12]} />
-          </Part>
-          <Part color={c} pos={[0.1 * s, 0.62, 0]}>
-            <capsuleGeometry args={[0.075, 0.36, 8, 16]} />
-          </Part>
-          <Part color={c} pos={[0.1 * s, 0.24, 0]}>
-            <capsuleGeometry args={[0.055, 0.34, 8, 16]} />
-          </Part>
-          <Part color={c} pos={[0.1 * s, 0.03, 0.04]}>
-            <boxGeometry args={[0.08, 0.05, 0.18]} />
-          </Part>
-        </group>
-      ))}
-    </group>
-  );
+/** The body: bright at its edges, faint in the middle like light through glass, muscles lit on the skin. */
+function skinMaterial(parts: ReturnType<typeof bodyParts>): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: {
+      rim: { value: new Color(RIM) },
+      fill: { value: new Color(FILL) },
+      maskTex: { value: parts.maskTex },
+      glowTex: { value: parts.glowTex },
+      paletteTex: { value: parts.paletteTex },
+      pieces: { value: parts.pieceMuscle.length },
+      texel: { value: 1 / parts.maskSize },
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      varying vec2 vUv;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        vUv = uv;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 rim;
+      uniform vec3 fill;
+      uniform sampler2D maskTex;
+      uniform sampler2D glowTex;
+      uniform sampler2D paletteTex;
+      uniform float pieces;
+      uniform float texel;
+      varying vec3 vNormal;
+      varying vec3 vView;
+      varying vec2 vUv;
+      float pieceAt(vec2 at) { return floor(texture2D(maskTex, at).r * 255.0 + 0.5); }
+      void main() {
+        float edge = pow(1.0 - max(dot(normalize(vNormal), normalize(vView)), 0.0), 2.2);
+        vec3 skin = mix(fill * 0.08, rim, edge);
+        float id = pieceAt(vUv);
+        float k = 0.0;
+        vec3 tone = vec3(0.0);
+        if (id < ${NOT_MUSCLE - 0.5}) {
+          vec4 p = texture2D(paletteTex, vec2((id + 0.5) / pieces, 0.5));
+          tone = p.rgb;
+          float glow = texture2D(glowTex, vUv).r * 255.0 / 253.0;
+          // A darker line where this muscle meets another, or plain skin.
+          float o = texel * 1.5;
+          float seam = (pieceAt(vUv + vec2(o, 0.0)) != id || pieceAt(vUv - vec2(o, 0.0)) != id ||
+                        pieceAt(vUv + vec2(0.0, o)) != id || pieceAt(vUv - vec2(0.0, o)) != id) ? 0.3 : 1.0;
+          k = p.a * (0.35 + 0.65 * glow) * seam;
+        }
+        vec3 colour = skin * (1.0 - 0.5 * k) + tone * k * (0.95 + 0.6 * edge);
+        gl_FragColor = vec4(colour, min(1.0, 0.4 + 0.55 * edge + 0.5 * k));
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+  });
 }
 
 export function BodyScene({
   load,
   selected,
+  focusGroup = null,
   onSelect,
   control,
   view,
+  sex = 'male',
 }: {
   load: Record<string, number>;
   selected: string | null;
+  /** A whole muscle group to zoom to (from the group chips), when no single muscle is chosen. */
+  focusGroup?: string | null;
   onSelect: (id: string) => void;
   control: MutableRefObject<SceneControl>;
   view: BodyView;
+  sex?: BodySex;
 }) {
   const body = useRef<Group>(null);
   const { camera } = useThree();
   const shape = MUSCLE_SHAPES.find((m) => m.id === selected) ?? null;
   const lastSelected = useRef<string | null>(null);
-  const fibres = useMemo(() => fibreTexture(), []);
+  const group = !shape && focusGroup ? groupFocus(focusGroup, sex) : null;
+  const pulse = useRef<{ id: string | null; t: number }>({ id: null, t: 0 });
+
+  const parts = useMemo(() => bodyParts(sex), [sex]);
+  const skin = useMemo(() => skinMaterial(parts), [parts]);
+
+  /** One colour and strength per piece, for this view and load; the chosen muscle brighter by `swell`. */
+  const paint = (swell: number) => {
+    const c = new Color();
+    parts.pieceMuscle.forEach((id, i) => {
+      const state = view === 'anatomy' ? 'anatomy' : loadState(load[id]);
+      c.set(state === 'anatomy' ? ANATOMY_GLOW : LOAD_COLORS[state]);
+      let k = STRENGTH[state];
+      if (id === selected) {
+        c.lerp(new Color('#FFFFFF'), 0.25);
+        k = Math.min(1, k + 0.3 + 0.3 * swell);
+      }
+      parts.palette.set([c.r * 255, c.g * 255, c.b * 255, k * 255].map(Math.round), i * 4);
+    });
+    parts.paletteTex.needsUpdate = true;
+  };
+  paint(0);
 
   useFrame((_, dt) => {
     const g = body.current;
@@ -141,21 +258,33 @@ export function BodyScene({
     const k = Math.min(1, dt * 5);
 
     // A new muscle was chosen: turn the body to face it (dragging afterwards takes over).
-    if (shape && lastSelected.current !== shape.id) {
-      ctl.dragRot = FACING_ROT[shape.facing];
-      lastSelected.current = shape.id;
+    const focusKey = shape ? shape.id : group ? `group:${focusGroup}` : null;
+    if (focusKey && lastSelected.current !== focusKey) {
+      ctl.dragRot = FACING_ROT[shape ? shape.facing : group!.facing];
+      lastSelected.current = focusKey;
     }
-    if (!shape) lastSelected.current = null;
+    if (!focusKey) lastSelected.current = null;
     g.rotation.y += (ctl.dragRot - g.rotation.y) * (ctl.dragging ? 1 : k);
 
-    // Camera: close up on the chosen muscle (closer for small ones), or the whole body.
+    // The chosen muscle brightens once, then settles.
+    if (pulse.current.id !== selected) pulse.current = { id: selected, t: 0 };
+    if (selected && pulse.current.t < PULSE_SECONDS) {
+      pulse.current.t += dt;
+      paint(Math.sin(Math.PI * Math.min(1, pulse.current.t / PULSE_SECONDS)));
+    }
+
+    // Camera: close up on the chosen muscle (closer for small ones), a group, or the whole body.
     let target: Vec3 = [0, 0.95, 0];
     let eye: Vec3 = [0, 0.98, 2.75];
     if (shape) {
-      const f = focusOf(shape);
+      const f = focusOf(shape, sex);
       const p = rotateY(f.pos, g.rotation.y);
       target = [p[0], p[1], 0];
       eye = [p[0] * 1.1, p[1] + 0.04, f.distance];
+    } else if (group) {
+      const p = rotateY(group.pos, g.rotation.y);
+      target = [p[0], p[1], 0];
+      eye = [p[0], p[1] + 0.04, group.distance];
     }
     camera.position.x += (eye[0] - camera.position.x) * k;
     camera.position.y += (eye[1] - camera.position.y) * k;
@@ -165,45 +294,37 @@ export function BodyScene({
 
   return (
     <>
-      <ambientLight intensity={0.7} />
-      <directionalLight position={[2, 3, 4]} intensity={1.8} />
-      <directionalLight position={[-3, 2, -3]} intensity={0.7} />
       <group ref={body}>
-        <BaseFigure view={view} />
-        {MUSCLE_SHAPES.flatMap((m) => {
-          const isSel = m.id === selected;
-          const color = view === 'anatomy' ? ANATOMY_RED : loadColor(load[m.id]);
-          return (m.pair ? [1, -1] : [1]).flatMap((side) =>
-            m.pieces.map((p, i) => {
-              const grow = isSel ? 1.08 : 1;
-              const rot = p.rot ?? [0, 0, 0];
-              return (
-                <mesh
-                  key={`${m.id}-${side}-${i}`}
-                  position={[p.pos[0] * side, p.pos[1], p.pos[2]]}
-                  scale={[p.scale[0] * grow, p.scale[1] * grow, p.scale[2] * grow]}
-                  rotation={[rot[0], rot[1] * side, rot[2] * side]}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelect(m.id);
-                  }}>
-                  <sphereGeometry args={[1, 32, 24]} />
-                  <meshStandardMaterial
-                    color={color}
-                    map={fibres}
-                    bumpMap={fibres}
-                    bumpScale={0.6}
-                    emissive={color}
-                    emissiveIntensity={isSel ? 0.55 : view === 'anatomy' ? 0.05 : 0.12}
-                    roughness={0.5}
-                    metalness={0.05}
-                  />
-                </mesh>
-              );
-            }),
-          );
-        })}
+        {/* Depth first, so the glow only shows the near side of the body. */}
+        <mesh geometry={parts.geometry} renderOrder={0}>
+          <meshBasicMaterial colorWrite={false} />
+        </mesh>
+        <mesh
+          geometry={parts.geometry}
+          material={skin}
+          renderOrder={1}
+          onClick={(e) => {
+            // The muscle under the finger, read from the same mask the shader lights.
+            if (!e.uv) return;
+            const n = parts.maskSize;
+            const x = Math.min(n - 1, Math.max(0, Math.floor(e.uv.x * n)));
+            const y = Math.min(n - 1, Math.max(0, Math.floor(e.uv.y * n)));
+            const piece = parts.mask[y * n + x];
+            if (piece >= NOT_MUSCLE) return;
+            e.stopPropagation();
+            onSelect(parts.pieceMuscle[piece]);
+          }}
+        />
       </group>
+      {/* A faint ember ring on the floor. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]} renderOrder={1}>
+        <ringGeometry args={[0.3, 0.36, 72]} />
+        <meshBasicMaterial color={EMBER} transparent opacity={0.22} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]} renderOrder={1}>
+        <circleGeometry args={[0.3, 72]} />
+        <meshBasicMaterial color={EMBER} transparent opacity={0.05} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
     </>
   );
 }

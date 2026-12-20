@@ -130,7 +130,7 @@ export default function ReviewScreen() {
                   of={review.target_protein_g ? `${review.target_protein_g} g` : undefined}
                   color={colors.protein}
                 />
-                <Stat label="Strain" value={review.strain != null ? Number(review.strain).toFixed(1) : '–'} />
+                <Stat label="Load" value={review.strain != null ? Number(review.strain).toFixed(1) : '–'} />
                 <Stat
                   label="Streak"
                   value={`${review.streak_days} ${review.streak_days === 1 ? 'day' : 'days'}`}

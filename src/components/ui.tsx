@@ -4,7 +4,7 @@ import Svg, { Circle, G } from 'react-native-svg';
 
 import { colors, numbers, overline, radius, space, words } from '@/theme/tokens';
 
-/** A dark rounded card, the basic container on every screen. */
+/** A slate rounded card with no border, the basic container on every screen. */
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
@@ -47,27 +47,36 @@ export function Ring({
   const c = 2 * Math.PI * r;
   const filled = (Math.max(0, Math.min(100, value)) / 100) * c;
   return (
-    <View
-      style={{ width: size, height: size }}
-      accessible
-      accessibilityLabel={`${caption ?? 'Score'} ${label}`}>
+    <View style={{ width: size, height: size }} accessible accessibilityLabel={`${caption ?? 'Score'} ${label}`}>
       <Svg width={size} height={size}>
         <G transform={`rotate(-90 ${size / 2} ${size / 2})`}>
           <Circle cx={size / 2} cy={size / 2} r={r} stroke={colors.line} strokeWidth={stroke} fill="none" />
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            stroke={color}
-            strokeWidth={stroke}
-            fill="none"
-            strokeLinecap="round"
-            strokeDasharray={`${filled} ${c}`}
-          />
+          {filled > 0 ? (
+            <Circle
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              stroke={color}
+              strokeWidth={stroke}
+              fill="none"
+              strokeLinecap="round"
+              strokeDasharray={`${filled} ${c}`}
+            />
+          ) : null}
         </G>
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.center]}>
-        <Text style={[numbers, { fontSize: size / 3, lineHeight: size / 3 + 2, color: colors.text }]}>{label}</Text>
+        <Text
+          style={[
+            numbers,
+            {
+              fontSize: size / 3,
+              lineHeight: size / 3 + 2,
+              color: colors.text,
+            },
+          ]}>
+          {label}
+        </Text>
         {caption ? <Text style={[words(600), styles.ringCaption]}>{caption}</Text> : null}
       </View>
     </View>
@@ -80,14 +89,17 @@ export function Num({
   unit,
   size = 18,
   color = colors.text,
+  fit = false,
 }: {
   value: string | number;
   unit?: string;
   size?: number;
   color?: string;
+  /** Keep the number and unit on one line, shrinking a little if the space is narrow. */
+  fit?: boolean;
 }) {
   return (
-    <Text style={[numbers, { fontSize: size, color }]}>
+    <Text style={[numbers, { fontSize: size, color }]} numberOfLines={fit ? 1 : undefined} adjustsFontSizeToFit={fit}>
       {value}
       {unit ? <Text style={{ fontSize: Math.round(size * 0.7), color: colors.muted }}>{unit}</Text> : null}
     </Text>
@@ -97,8 +109,6 @@ export function Num({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
-    borderColor: colors.hairline,
-    borderWidth: 1,
     borderRadius: radius.card,
     padding: space.l,
   },

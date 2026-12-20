@@ -1,8 +1,12 @@
-// The 3D body: a stylised figure with one or more shapes per muscle (mirrored left/right).
-// Units are roughly metres; y is up and the body faces +z. Every shape's long axis is its
-// local y (that's the way the fibre texture runs), then it is turned into place.
+// The 3D body's muscles: one or more soft lights per muscle (mirrored left/right).
+// Units are metres; y is up and the body faces +z. The layout below is drawn on a reference
+// figure; scripts/bake-body.py fits every piece to the real male and female bodies and
+// stores the result with each body mesh, which is what the scene uses.
 // Muscle ids and names come from src/lib/muscles.ts.
 import { muscleLabel } from '@/lib/muscles';
+
+import { BODY_FEMALE } from './body-mesh-female';
+import { BODY_MALE } from './body-mesh-male';
 
 export type Vec3 = [number, number, number];
 
@@ -31,10 +35,9 @@ export const MUSCLE_SHAPES: MuscleShape[] = [
   shape('lower_chest', 'front', [{ pos: [0.09, 1.35, 0.12], scale: [0.048, 0.095, 0.04], rot: [0, 0, 1.45] }]),
   // Core
   shape('abs', 'front', [
-    { pos: [0.034, 1.255, 0.117], scale: [0.03, 0.034, 0.02] },
-    { pos: [0.034, 1.175, 0.12], scale: [0.03, 0.036, 0.021] },
-    { pos: [0.034, 1.095, 0.12], scale: [0.03, 0.036, 0.021] },
-    { pos: [0.032, 1.005, 0.115], scale: [0.028, 0.048, 0.02] },
+    { pos: [0.036, 1.245, 0.118], scale: [0.03, 0.038, 0.02] },
+    { pos: [0.035, 1.16, 0.12], scale: [0.03, 0.04, 0.02] },
+    { pos: [0.034, 1.07, 0.118], scale: [0.029, 0.045, 0.02] },
   ]),
   shape('obliques', 'side', [{ pos: [0.132, 1.1, 0.082], scale: [0.034, 0.11, 0.032], rot: [0, 0.55, 0.32] }]),
   shape('serratus', 'side', [
@@ -56,17 +59,20 @@ export const MUSCLE_SHAPES: MuscleShape[] = [
   shape('forearm_flexors', 'front', [{ pos: [0.35, 0.95, 0.028], scale: [0.023, 0.1, 0.021], rot: [0, 0, 0.08] }]),
   shape('forearm_extensors', 'back', [{ pos: [0.372, 0.95, -0.026], scale: [0.023, 0.1, 0.021], rot: [0, 0, 0.08] }]),
   // Back
-  shape('traps', 'back', [{ pos: [0.075, 1.5, -0.066], scale: [0.03, 0.085, 0.03], rot: [0, 0, -1.2] }]),
+  shape('traps', 'back', [
+    { pos: [0.075, 1.5, -0.066], scale: [0.03, 0.085, 0.03], rot: [0, 0, -1.2] },
+    { pos: [0.03, 1.41, -0.11], scale: [0.032, 0.085, 0.025] },
+  ]),
   shape('mid_back', 'back', [{ pos: [0.062, 1.37, -0.112], scale: [0.032, 0.062, 0.024], rot: [0, 0, -0.35] }]),
-  shape('lats', 'back', [{ pos: [0.124, 1.22, -0.1], scale: [0.058, 0.14, 0.033], rot: [0, 0, 0.25] }]),
+  shape('lats', 'back', [{ pos: [0.124, 1.23, -0.1], scale: [0.064, 0.15, 0.03], rot: [0, 0, 0.42] }]),
   shape('lower_back', 'back', [{ pos: [0.044, 1.03, -0.108], scale: [0.03, 0.09, 0.026] }]),
   // Legs
-  shape('glutes_max', 'back', [{ pos: [0.08, 0.88, -0.11], scale: [0.078, 0.085, 0.052] }]),
+  shape('glutes_max', 'back', [{ pos: [0.08, 0.875, -0.11], scale: [0.064, 0.098, 0.05], rot: [0, 0, -0.4] }]),
   shape('glutes_med', 'side', [{ pos: [0.15, 0.965, -0.055], scale: [0.04, 0.05, 0.04] }]),
   shape('quads_outer', 'front', [{ pos: [0.148, 0.64, 0.028], scale: [0.034, 0.16, 0.04] }]),
   shape('quads_middle', 'front', [{ pos: [0.103, 0.665, 0.07], scale: [0.033, 0.17, 0.034] }]),
   shape('quads_inner', 'front', [{ pos: [0.068, 0.5, 0.056], scale: [0.033, 0.07, 0.034] }]),
-  shape('adductors', 'front', [{ pos: [0.044, 0.7, 0.018], scale: [0.03, 0.13, 0.034] }]),
+  shape('adductors', 'front', [{ pos: [0.055, 0.6, 0.02], scale: [0.026, 0.075, 0.028] }]),
   shape('hamstrings_outer', 'back', [{ pos: [0.127, 0.63, -0.05], scale: [0.031, 0.15, 0.039] }]),
   shape('hamstrings_inner', 'back', [{ pos: [0.074, 0.63, -0.05], scale: [0.03, 0.15, 0.039] }]),
   shape('calves', 'back', [
@@ -76,6 +82,24 @@ export const MUSCLE_SHAPES: MuscleShape[] = [
   shape('soleus', 'back', [{ pos: [0.1, 0.19, -0.04], scale: [0.041, 0.07, 0.029] }]),
   shape('tibialis', 'front', [{ pos: [0.116, 0.26, 0.045], scale: [0.021, 0.12, 0.02] }]),
 ];
+
+export type BodySex = 'male' | 'female';
+export const BODIES = { male: BODY_MALE, female: BODY_FEMALE };
+
+/** A muscle's pieces placed on the given body (right side; the scene mirrors pairs). */
+export function fittedPieces(m: MuscleShape, sex: BodySex): Required<Piece>[] {
+  const rows = BODIES[sex].muscles[m.id];
+  return m.pieces.map((p, i) => {
+    const rot = p.rot ?? [0, 0, 0];
+    const r = rows?.[i];
+    if (!r) return { pos: p.pos, scale: p.scale, rot };
+    return {
+      pos: [r[0], r[1], r[2]],
+      scale: [p.scale[0] * r[3], p.scale[1] * r[3], p.scale[2] * r[3]],
+      rot: [rot[0], rot[1], rot[2] + r[4]],
+    };
+  });
+}
 
 /** Body turn (radians around y) that brings each side to face the camera. */
 export const FACING_ROT: Record<MuscleShape['facing'], number> = { front: 0, back: Math.PI, side: -Math.PI / 2 };
@@ -88,20 +112,26 @@ export function rotateY([x, y, z]: Vec3, rot: number): Vec3 {
 }
 
 /** The middle of a muscle (first piece), and how close the camera should come for its size. */
-export function focusOf(m: MuscleShape): { pos: Vec3; distance: number } {
-  const p = m.pieces[0];
-  const size = Math.max(...m.pieces.map((q) => Math.max(...q.scale)));
+export function focusOf(m: MuscleShape, sex: BodySex = 'male'): { pos: Vec3; distance: number } {
+  const pieces = fittedPieces(m, sex);
+  const p = pieces[0];
+  const size = Math.max(...pieces.map((q) => Math.max(...q.scale)));
   return { pos: p.pos, distance: Math.min(1.6, Math.max(0.95, 0.75 + size * 6)) };
 }
 
-// Load colours: slightly brighter than the 2D map's so they read under 3D lighting.
-export const LOAD_COLORS = { fresh: '#2E8A5C', working: '#C98A22', loaded: '#E8504A', base: '#3B414B' };
-/** Anatomy view: muscle red, as in anatomy atlases. */
-export const ANATOMY_RED = '#B0312C';
+// Load colours (Ember): fresh muscles glow a cool blue, working saffron, loaded ember.
+export const LOAD_COLORS = { fresh: '#8C9EFF', working: '#F7B32B', loaded: '#FF6B2C' };
+/** Anatomy view: every muscle lit the same, so the layout reads on its own. */
+export const ANATOMY_GLOW = '#FF8A55';
+
+export type LoadState = 'fresh' | 'working' | 'loaded';
+export function loadState(index: number | undefined): LoadState {
+  if (index == null) return 'fresh';
+  if (index >= 65) return 'loaded';
+  if (index >= 35) return 'working';
+  return 'fresh';
+}
 
 export function loadColor(index: number | undefined): string {
-  if (index == null) return LOAD_COLORS.fresh;
-  if (index >= 65) return LOAD_COLORS.loaded;
-  if (index >= 35) return LOAD_COLORS.working;
-  return LOAD_COLORS.fresh;
+  return LOAD_COLORS[loadState(index)];
 }

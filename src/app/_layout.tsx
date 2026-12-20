@@ -3,25 +3,31 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { View } from 'react-native';
 
+import { Setup } from '@/app/setup';
+import { Welcome } from '@/components/welcome';
+import { HealthProvider, useHealth } from '@/lib/health';
+import { ProfileProvider, useProfile } from '@/lib/profile';
 import { SessionProvider, useSession } from '@/lib/session';
-import { ProfileProvider } from '@/lib/profile';
-import { WhoopProvider } from '@/lib/whoop';
+import { useWhoop, WhoopProvider } from '@/lib/whoop';
+import { makeSiriKey } from '@/lib/log-anything';
+import { hasSiriKey, setSiriKey, siriAvailable } from '../../modules/stoke-siri';
 
 import {
-  BarlowSemiCondensed_600SemiBold,
   colors,
   Inter_400Regular,
   Inter_500Medium,
   Inter_600SemiBold,
   Inter_700Bold,
+  NUMBERS_FONT,
 } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
-    BarlowSemiCondensed_600SemiBold,
+    [NUMBERS_FONT]: require('../../assets/fonts/ArchivoExpanded-ExtraBold.ttf'),
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -32,24 +38,79 @@ export default function RootLayout() {
 
   return (
     <SessionProvider>
-      <ProfileProvider>
-        <WhoopProvider>
-          <App />
-        </WhoopProvider>
-      </ProfileProvider>
+      <Gate />
     </SessionProvider>
   );
 }
 
-function App() {
-  const { ready } = useSession();
+/** Not signed in → welcome. Signed in → this person's data, keyed so a new account starts clean. */
+function Gate() {
+  const { ready, session, needsSignIn } = useSession();
 
-  // Keep the splash screen up until the account is ready.
+  // Keep the splash screen (the logo) up until we know whether someone is signed in.
   useEffect(() => {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
 
   if (!ready) return null;
+  if (needsSignIn || !session) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Welcome />
+      </>
+    );
+  }
+  return (
+    <ProfileProvider key={session.user.id}>
+      <WhoopProvider>
+        <HealthProvider>
+          <App />
+        </HealthProvider>
+      </WhoopProvider>
+    </ProfileProvider>
+  );
+}
+
+/** Once someone is set up on an iPhone build, give this phone a key so Siri can log for them. */
+function useSiriKey(ready: boolean) {
+  useEffect(() => {
+    if (!ready || !siriAvailable() || hasSiriKey()) return;
+    makeSiriKey()
+      .then(setSiriKey)
+      .catch(() => {}); // tried again next launch
+  }, [ready]);
+}
+
+/** First time → setup (Apple Health, goal, about you...). After that → the app. */
+function App() {
+  const { profile, loading } = useProfile();
+  const whoop = useWhoop();
+  const health = useHealth();
+
+  useSiriKey(!!profile?.onboarded_at);
+  if (loading) return <View style={{ flex: 1, backgroundColor: colors.ink }} />;
+  if (!profile?.onboarded_at) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Setup firstRun />
+      </>
+    );
+  }
+  // Nothing works without a data source, so a signed-in person without one connects first.
+  // (The web preview and Expo Go can't connect Apple Health, so they skip this while developing.)
+  // Only a definite "never connected" locks the app: a failed check never does, and someone who
+  // connected WHOOP before (and was disconnected) gets a reconnect card on Today instead.
+  const connected = !!profile.health_connected_at || !!whoop.status;
+  if (!connected && whoop.checked && !(__DEV__ && !health.available)) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Setup onlyConnect />
+      </>
+    );
+  }
 
   return (
     <>
@@ -67,6 +128,9 @@ function App() {
         <Stack.Screen name="history" />
         <Stack.Screen name="share" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="targets" />
+        <Stack.Screen name="exercises" />
+        <Stack.Screen name="metric/[key]" />
+        <Stack.Screen name="question" options={{ presentation: 'modal' }} />
       </Stack>
     </>
   );

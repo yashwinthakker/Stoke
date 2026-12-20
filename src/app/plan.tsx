@@ -52,9 +52,9 @@ export default function PlanScreen() {
           <Icon name="back" size={18} color={colors.text} strokeWidth={2.2} />
         </Pressable>
         <View style={{ flex: 1, gap: 2 }}>
-          <Overline>Today · {date}</Overline>
+          <Overline>Today, {date}</Overline>
           <Text style={[words(600), styles.title]} accessibilityRole="header" numberOfLines={2}>
-            {plan ? `${plan.name} · ${plan.duration_min} min` : 'Suggested session'}
+            {plan ? `${plan.name}, ${plan.duration_min} min` : 'Suggested session'}
           </Text>
         </View>
       </View>
@@ -63,7 +63,9 @@ export default function PlanScreen() {
         {busy ? (
           <View style={[styles.card, styles.center]}>
             <ActivityIndicator color={colors.fuel} />
-            <Text style={[words(500), { fontSize: 15, color: colors.text }]}>Planning from your recovery and muscle load…</Text>
+            <Text style={[words(500), { fontSize: 15, color: colors.text }]}>
+              Planning from your recovery and muscle load…
+            </Text>
           </View>
         ) : null}
         {error ? (
@@ -89,10 +91,14 @@ export default function PlanScreen() {
               {plan.exercises.map((e, i) => {
                 const up = /^\+/.test(e.change);
                 return (
-                  <View key={`${e.exercise_id}-${i}`} style={[styles.row, i < plan.exercises.length - 1 && styles.rowBorder]}>
+                  <View
+                    key={`${e.exercise_id}-${i}`}
+                    style={[styles.row, i < plan.exercises.length - 1 && styles.rowBorder]}>
                     <Text style={[numbers, { width: 18, fontSize: 15, color: colors.muted }]}>{i + 1}</Text>
                     <View style={{ flex: 1, gap: 3 }}>
-                      <Text style={[words(600), { fontSize: 15, color: colors.text }]}>{byId.get(e.exercise_id)?.name ?? e.exercise_id}</Text>
+                      <Text style={[words(600), { fontSize: 15, color: colors.text }]}>
+                        {byId.get(e.exercise_id)?.name ?? e.exercise_id}
+                      </Text>
                       <Text style={[words(400), { fontSize: 12, color: colors.muted }]}>
                         {/^not logged/i.test(e.last) ? e.last : `Last: ${e.last}`}
                       </Text>
@@ -100,7 +106,7 @@ export default function PlanScreen() {
                     <View style={{ alignItems: 'flex-end', gap: 3 }}>
                       <Text style={[numbers, { fontSize: 17, color: colors.text }]}>
                         {e.sets} × {e.reps}
-                        {e.weight_kg ? ` · ${e.weight_kg} kg` : ''}
+                        {e.weight_kg ? `, ${e.weight_kg} kg` : ''}
                       </Text>
                       <Text style={[words(up ? 700 : 600), up ? styles.badgeUp : styles.badgeSame]}>{e.change}</Text>
                     </View>
@@ -111,7 +117,12 @@ export default function PlanScreen() {
 
             <View style={styles.fuel}>
               <Svg width={20} height={20} viewBox="0 0 24 24">
-                <Path d="M12 3c-4 4-6 7-6 10a6 6 0 0 0 12 0c0-3-2-6-6-10z" stroke={colors.protein} strokeWidth={2} fill="none" />
+                <Path
+                  d="M12 3c-4 4-6 7-6 10a6 6 0 0 0 12 0c0-3-2-6-6-10z"
+                  stroke={colors.protein}
+                  strokeWidth={2}
+                  fill="none"
+                />
               </Svg>
               <View style={{ flex: 1, gap: 3 }}>
                 <Text style={[words(600), { fontSize: 14, color: colors.text }]}>Fuel for it</Text>
@@ -141,7 +152,14 @@ export default function PlanScreen() {
               params: {
                 id: 'new',
                 name: plan.name,
-                plan: JSON.stringify(plan.exercises.map(({ exercise_id, sets, reps, weight_kg }) => ({ exercise_id, sets, reps, weight_kg }))),
+                plan: JSON.stringify(
+                  plan.exercises.map(({ exercise_id, sets, reps, weight_kg }) => ({
+                    exercise_id,
+                    sets,
+                    reps,
+                    weight_kg,
+                  })),
+                ),
               },
             })
           }
@@ -184,7 +202,15 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.hairline },
-  badgeUp: { fontSize: 11, color: colors.ink, backgroundColor: colors.fuel, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
+  badgeUp: {
+    fontSize: 11,
+    color: colors.ink,
+    backgroundColor: colors.fuel,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    overflow: 'hidden',
+  },
   badgeSame: {
     fontSize: 11,
     color: colors.muted,

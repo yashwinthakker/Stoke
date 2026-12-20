@@ -1,9 +1,11 @@
 // The signed-in person's goal, body numbers and daily targets, shared across screens.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import type { Habits } from '@/lib/habits';
+import type { UserGoal } from '@/lib/goal-math';
 import { useSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
-import { baseTargets, type Body, type Goal, type Sex, type Targets } from '@/lib/targets';
+import { baseTargets, type Activity, type Body, type Goal, type Pace, type Sex, type Targets } from '@/lib/targets';
 
 export type Profile = {
   goal: Goal | null;
@@ -21,6 +23,42 @@ export type Profile = {
   targets_manual: boolean;
   hide_numbers: boolean;
   onboarded_at: string | null;
+  display_name: string | null;
+  // Goal details
+  goal_pace: Pace | null;
+  target_weight_kg: number | null;
+  target_date: string | null;
+  // Training
+  training_types: string[];
+  training_days: number | null;
+  experience: 'new' | 'some' | 'experienced' | null;
+  event_name: string | null;
+  event_date: string | null;
+  // Food habits
+  food_dislikes: string | null;
+  cuisines: string[];
+  meals_per_day: number | null;
+  fasting: string | null;
+  alcohol: 'never' | 'rarely' | 'weekly' | 'often' | null;
+  caffeine: 'none' | 'one' | 'two_three' | 'four_plus' | null;
+  // Daily life and coaching
+  activity_level: Activity | null;
+  wake_time: string | null;
+  sleep_time: string | null;
+  coach_style: 'gentle' | 'balanced' | 'tough' | null;
+  meal_times: string[];
+  /** Small app state that follows the person between phones, e.g. which coach question was asked today. */
+  ui_state?: Record<string, string>;
+  /** Learned from logged meals (lib/habits.ts), refreshed once a day. */
+  habits: Habits | null;
+  habits_updated_at: string | null;
+  /** What they said their goal is, in their own words. */
+  goal_text: string | null;
+  /** The AI's structured goal cards (see goal-math.ts). */
+  goals: UserGoal[];
+  // Where health data comes from
+  health_source: 'apple' | 'whoop' | 'none';
+  health_connected_at: string | null;
 };
 
 type ProfileState = {
@@ -29,7 +67,9 @@ type ProfileState = {
   /** Base targets for a normal day, or null until the goal is set. */
   targets: (Targets & { fromWhoop: boolean }) | null;
   body: Body | null;
-  save: (body: Body, extra?: { diet_type?: string | null; allergies?: string[] }) => Promise<void>;
+  save: (body: Body, extra?: Partial<Profile>) => Promise<void>;
+  /** Saves some profile answers without touching targets (coach questions, Apple Health). */
+  update: (patch: Partial<Profile>) => Promise<void>;
   /** Targets set by hand: kept until reset; automatic recalculation skips them. */
   saveManualTargets: (t: Targets) => Promise<void>;
   resetTargets: () => Promise<void>;
@@ -48,10 +88,13 @@ export function toBody(p: Profile | null): Body | null {
     birthYear: p.birth_year,
     heightCm: Number(p.height_cm),
     weightKg: Number(p.weight_kg),
+    pace: p.goal_pace ?? undefined,
+    activity: p.activity_level ?? undefined,
+    trainingDays: p.training_days ?? undefined,
   };
 }
 
-/** WHOOP calories burned on recent complete days, to personalise targets. */
+/** Calories burned on recent complete days (Apple Health or WHOOP), to personalise targets. */
 async function recentBurn(): Promise<number[]> {
   const { data } = await supabase
     .from('daily_health')
@@ -63,12 +106,7 @@ async function recentBurn(): Promise<number[]> {
 }
 
 async function fetchProfile(): Promise<Profile | null> {
-  const { data } = await supabase
-    .from('profiles')
-    .select(
-      'goal, sex, birth_year, height_cm, weight_kg, diet_type, allergies, timezone, target_kcal, target_protein_g, target_carbs_g, target_fat_g, targets_manual, hide_numbers, onboarded_at',
-    )
-    .maybeSingle();
+  const { data } = await supabase.from('profiles').select('*').maybeSingle();
   return (data as Profile | null) ?? null;
 }
 
@@ -76,7 +114,7 @@ const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone ||
 
 /**
  * On app open: keep the time zone in step with the phone (the back office works out
- * "today" from it), and refresh automatic targets as WHOOP learns how much you burn.
+ * "today" from it), and refresh automatic targets as Apple Health learns how much you burn.
  * Returns the updated profile, or null if nothing changed.
  */
 async function keepFresh(p: Profile | null, uid: string): Promise<Profile | null> {
@@ -88,7 +126,12 @@ async function keepFresh(p: Profile | null, uid: string): Promise<Profile | null
   if (body && !p.targets_manual) {
     const t = baseTargets(body, await recentBurn());
     if (Math.abs(t.kcal - (p.target_kcal ?? 0)) >= 30 || t.protein !== p.target_protein_g || t.fat !== p.target_fat_g) {
-      Object.assign(patch, { target_kcal: t.kcal, target_protein_g: t.protein, target_carbs_g: t.carbs, target_fat_g: t.fat });
+      Object.assign(patch, {
+        target_kcal: t.kcal,
+        target_protein_g: t.protein,
+        target_carbs_g: t.carbs,
+        target_fat_g: t.fat,
+      });
     }
   }
   if (!Object.keys(patch).length) return null;
@@ -122,7 +165,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, [session]);
 
   const save = useCallback(
-    async (body: Body, extra: { diet_type?: string | null; allergies?: string[] } = {}) => {
+    async (body: Body, extra: Partial<Profile> = {}) => {
       const t = baseTargets(body, await recentBurn());
       const uid = session?.user.id;
       if (!uid) throw new Error('Not signed in');
@@ -134,6 +177,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           birth_year: body.birthYear,
           height_cm: body.heightCm,
           weight_kg: body.weightKg,
+          goal_pace: body.pace ?? null,
+          activity_level: body.activity ?? null,
+          training_days: body.trainingDays ?? null,
           timezone: deviceTimeZone(),
           targets_manual: false,
           target_kcal: t.kcal,
@@ -148,6 +194,20 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       await reload();
     },
     [session, profile?.onboarded_at, reload],
+  );
+
+  const update = useCallback(
+    async (patch: Partial<Profile>) => {
+      const uid = session?.user.id;
+      if (!uid) throw new Error('Not signed in');
+      setProfile((p) => (p ? { ...p, ...patch } : p));
+      const { error } = await supabase.from('profiles').update(patch).eq('id', uid);
+      if (error) {
+        await reload();
+        throw new Error(error.message);
+      }
+    },
+    [session, reload],
   );
 
   const saveManualTargets = useCallback(
@@ -177,7 +237,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     const t = baseTargets(b, await recentBurn());
     const { error } = await supabase
       .from('profiles')
-      .update({ target_kcal: t.kcal, target_protein_g: t.protein, target_carbs_g: t.carbs, target_fat_g: t.fat, targets_manual: false })
+      .update({
+        target_kcal: t.kcal,
+        target_protein_g: t.protein,
+        target_carbs_g: t.carbs,
+        target_fat_g: t.fat,
+        targets_manual: false,
+      })
       .eq('id', uid);
     if (error) throw new Error(error.message);
     await reload();
@@ -206,7 +272,19 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       : null;
 
   return (
-    <ProfileContext.Provider value={{ profile, loading, targets, body, save, saveManualTargets, resetTargets, setHideNumbers, reload }}>
+    <ProfileContext.Provider
+      value={{
+        profile,
+        loading,
+        targets,
+        body,
+        save,
+        update,
+        saveManualTargets,
+        resetTargets,
+        setHideNumbers,
+        reload,
+      }}>
       {children}
     </ProfileContext.Provider>
   );

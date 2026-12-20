@@ -43,7 +43,7 @@ export function ComingSoon({
         </Text>
       </View>
       <Card style={{ gap: 8 }}>
-        <Overline color={colors.fuel}>{phase}</Overline>
+        <Overline>{phase}</Overline>
         <Text style={[words(400), styles.body]}>{description}</Text>
       </Card>
       {children}

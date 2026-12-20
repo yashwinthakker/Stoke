@@ -7,9 +7,18 @@
     "production": {
       "environment": "production",
       "autoIncrement": true
+    },
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "production"
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6847022869"
+      }
+    }
   }
 }
