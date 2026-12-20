@@ -24,7 +24,8 @@ export type IconName =
   | 'drop'
   | 'bolt'
   | 'fork'
-  | 'egg';
+  | 'egg'
+  | 'keys';
 
 type Props = { name: IconName; size?: number; color: string; strokeWidth?: number };
 
@@ -84,6 +85,9 @@ export function Icon({ name, size = 22, color, strokeWidth = 2 }: Props) {
       {name === 'bolt' && <Path d="M13 3L6 13h5l-1 8 7-10h-5z" {...stroke} strokeLinejoin="round" />}
       {name === 'fork' && (
         <Path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 1-3 4-3 7h3v11" {...stroke} strokeLinejoin="round" />
+      )}
+      {name === 'keys' && (
+        <Path d="M3 7h18v10H3zM7 10.5h0M11 10.5h0M15 10.5h0M8 14h8" {...stroke} strokeLinejoin="round" />
       )}
       {name === 'egg' && <Path d="M12 3c3.5 0 6.5 6 6.5 10a6.5 6.5 0 0 1-13 0C5.5 9 8.5 3 12 3z" {...stroke} />}
       {name === 'trash' && (

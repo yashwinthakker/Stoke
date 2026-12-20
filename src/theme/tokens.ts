@@ -1,53 +1,81 @@
 import { Platform, type TextStyle } from 'react-native';
 
 /**
- * Design tokens from the approved design ("Direction A, refined").
- * Every colour and font in the app comes from here, so a change in one place
- * changes the whole app.
+ * Design tokens: the Chalkboard brand (chosen 20 Dec 2026; full guidelines in the
+ * "Stoke brand guidelines: Chalkboard" doc). Chalk on a dark green board, one chalk
+ * yellow for the brand, one chalk colour per measure. Every colour in the app comes from
+ * here, so a change in one place changes the whole app.
+ *
+ * Older names (ink, surface, ember, fuel...) are kept so every screen picks up the
+ * board and chalk without renaming; new code uses the Chalkboard names.
  */
+const board = '#1D2A25';
+const boardHigh = '#22322B';
+const frame = '#2A3A33';
+const rule = '#33443C';
+const dash = '#5E7066';
+const chalk = '#EEF1E7';
+const chalkSoft = '#CFD6CC';
+const chalkDim = '#A9B5AA';
+const chalkFaint = '#7E8C82';
+const yellow = '#F2E16B';
+const yellowTint = '#343D2B'; // a chalk-yellow wash on the board, for the one suggestion card
+
 export const colors = {
-  // Ember (approved 20 Dec 2026): warm charcoal ground, cards lifted by colour alone.
-  ink: '#1F1C1A', // screen background
-  inkTop: '#252120', // top of the screen background fade
-  surface: '#2A2623', // cards
-  raised: '#3B3531', // chips, tiles and tracks inside cards
-  line: '#3B3531', // empty ring and bar tracks
-  hairline: '#36302C', // dividers between rows
-  text: '#F3EEE7',
-  muted: '#A39B92',
-  placeholder: '#7A7169', // hint text inside empty fields
-  soft: '#C9C0B6', // secondary text on tinted cards
+  // Chalkboard names
+  board,
+  boardHigh,
+  frame,
+  rule,
+  dash,
+  chalk,
+  chalkSoft,
+  chalkDim,
+  chalkFaint,
+  yellow,
+  yellowTint,
 
-  // One brand colour: ember, for the fuel gauge and main buttons only.
-  ember: '#FF6B2C',
-  emberText: '#FF8A55',
-  emberTint: '#3A2418',
-  fuel: '#FF6B2C', // older name for ember, kept so every screen picks it up
-  fuelDeep: '#3A2418',
-  fuelBorder: '#5A3420',
+  // Older names, now on the board
+  ink: board, // screen background (also the text colour on yellow)
+  inkTop: boardHigh,
+  surface: boardHigh, // the rare filled block; lists use ruled rows instead
+  raised: frame, // chips, inputs, tracks
+  line: rule,
+  hairline: rule,
+  text: chalk,
+  muted: chalkDim,
+  placeholder: chalkFaint,
+  soft: chalkSoft,
+  ember: yellow, // the brand colour: fuel, primary buttons, selected chips
+  emberText: yellow,
+  emberTint: yellowTint,
+  fuel: yellow,
+  fuelDeep: yellowTint,
+  fuelBorder: dash,
 
-  // Food colours for the macros, and one colour per measure.
-  protein: '#8BD17C', // cardamom
-  carbs: '#F7B32B', // saffron
-  fat: '#C287E8', // plum
-  sleep: '#8C9EFF',
-  load: '#FF8A55', // training
-  streak: '#FF8A55',
-  streakDeep: '#3A2418',
-  streakBorder: '#5A3420',
+  // One chalk colour per measure.
+  protein: '#9BE3A8',
+  carbs: '#F5C07A',
+  fat: '#E3B0F2',
+  sleep: '#9CCBF0',
+  load: '#F7A8C4', // training load
+  streak: yellow,
+  streakDeep: yellowTint,
+  streakBorder: dash,
 
-  // Status: good, middling, low.
-  good: '#6ED39A',
-  middling: '#F7B32B',
-  low: '#FF6B5B',
-  recoveryHigh: '#6ED39A',
-  recoveryMid: '#F7B32B',
-  recoveryLow: '#FF6B5B',
+  // Status: good, middling, low (WHOOP's recovery bands use these).
+  good: '#7FD8A0',
+  middling: '#F5C07A',
+  low: '#F28B82',
+  recoveryHigh: '#7FD8A0',
+  recoveryMid: '#F5C07A',
+  recoveryLow: '#F28B82',
 } as const;
 
-export const radius = { chip: 999, card: 20, tile: 14, button: 16 } as const;
+/** Corners by job: frames and tiles 10, buttons 12, chips round. */
+export const radius = { chip: 999, card: 10, tile: 10, button: 12, sheet: 20 } as const;
 
-export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 20, xxl: 24 } as const;
+export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 20, xxl: 28, xxxl: 40 } as const;
 
 /** Fonts that must be loaded before the first screen shows. */
 export { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
@@ -75,13 +103,16 @@ export function words(weight: Weight = 400): TextStyle {
   return { fontFamily: interFamily[weight] };
 }
 
-/** Numbers: wide, extra-bold Archivo (cut by scripts/cut-archivo.py), digits lined up in columns. */
-export const NUMBERS_FONT = 'ArchivoExpanded_800';
+/** Numbers and screen titles: Big Shoulders Display, the scoreboard voice. Digits line up in columns. */
+export const NUMBERS_FONT = 'BigShouldersDisplay_800ExtraBold';
+export const HERO_FONT = 'BigShouldersDisplay_900Black';
 export const numbers: TextStyle = {
   fontFamily: NUMBERS_FONT,
-  letterSpacing: -0.4,
+  letterSpacing: 0.2,
   fontVariant: ['tabular-nums'],
 };
+/** Screen titles ("Today", "Train") in sentence case. */
+export const screenTitle: TextStyle = { fontFamily: NUMBERS_FONT, fontSize: 34, lineHeight: 36, color: chalk };
 
 /** Small quiet label above a group, in sentence case, e.g. "Recent workouts". */
 export const overline: TextStyle = {

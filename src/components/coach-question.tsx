@@ -238,11 +238,11 @@ export function CoachQuestion({
       <Card style={{ gap: 10 }}>
         <Overline>Coach noticed</Overline>
         <Text style={[words(600), styles.ask]}>
-          Protein: {p!.avg_g} g a day lately. Target {target} g.
+          Protein: {p!.avg_g} g a day lately. Target {target} g.
         </Text>
         {p!.lowest_slot && p!.lowest_slot_avg_g != null ? (
           <Text style={[words(400), styles.why]}>
-            {p!.lowest_slot} is lowest (~{p!.lowest_slot_avg_g} g). Add {ideas} there.
+            {p!.lowest_slot} is lowest (~{p!.lowest_slot_avg_g} g). Add {ideas} there.
           </Text>
         ) : null}
         <Pressable
@@ -359,9 +359,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     minHeight: 52,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.rule,
   },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.fuel },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

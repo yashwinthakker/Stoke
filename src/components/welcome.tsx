@@ -3,24 +3,24 @@
 // (Apple's own button, as its guidelines ask), and setup connects the chosen source.
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FuelGauge } from '@/components/fuel-gauge';
+import { ChalkTally } from '@/components/chalk-tally';
 import { Icon } from '@/components/icon';
 import { LogoMark } from '@/components/logo';
 import { GUEST_ALLOWED, useSession, type DataSource } from '@/lib/session';
-import { colors, radius, words } from '@/theme/tokens';
+import { colors, HERO_FONT, NUMBERS_FONT, radius, words } from '@/theme/tokens';
 
 const SOURCES: { key: DataSource; name: string; detail: string }[] = [
-  { key: 'apple', name: 'Apple Health', detail: 'Apple Watch, Garmin, Oura and more' },
+  { key: 'apple', name: 'Apple Health', detail: 'Works with just your iPhone. A watch adds sleep and recovery.' },
   { key: 'whoop', name: 'WHOOP', detail: 'Recovery, strain and sleep from your band' },
 ];
 
 /** Plain marks of our own (a heart, a pulse line), not either company's logo. */
 function SourceMark({ source }: { source: DataSource }) {
   return source === 'apple' ? (
-    <View style={[styles.mark, { backgroundColor: colors.emberTint }]}>
+    <View style={[styles.mark, { backgroundColor: colors.boardHigh }]}>
       <Icon name="heart" size={24} color={colors.emberText} strokeWidth={2.4} />
     </View>
   ) : (
@@ -56,37 +56,11 @@ export function SourceCard({
   );
 }
 
-/** The example gauge fills to about two thirds once, unless the phone asks for less motion. */
-function useFill(to: number) {
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    let frame = 0;
-    let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then((still) => {
-      if (cancelled) return;
-      if (still) return setNow(to);
-      const start = Date.now();
-      const step = () => {
-        const t = Math.min(1, (Date.now() - start) / 1100);
-        setNow(to * (1 - Math.pow(1 - t, 3)));
-        if (t < 1) frame = requestAnimationFrame(step);
-      };
-      frame = requestAnimationFrame(step);
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [to]);
-  return now;
-}
-
 export function Welcome() {
   const insets = useSafeAreaInsets();
   const { signInWithApple, continueAsGuest, error } = useSession();
   const [appleReady, setAppleReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const eaten = useFill(1380);
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
@@ -105,17 +79,23 @@ export function Welcome() {
     <View style={[styles.page, { paddingTop: insets.top + 32, paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
       <View style={styles.brand} accessible accessibilityRole="header" accessibilityLabel="Stoke">
         <LogoMark size={40} />
-        <Text style={[words(700), styles.wordmark]}>Stoke</Text>
+        <Text style={styles.wordmark}>Stoke</Text>
       </View>
 
       <View style={{ gap: 12, marginTop: 28 }}>
-        <Text style={[words(700), styles.headline]}>Food that keeps up with your training.</Text>
+        <Text style={styles.headline}>Food that keeps up with your training.</Text>
         <Text style={[words(400), styles.lead]}>Sign in, then connect WHOOP or Apple Health.</Text>
       </View>
 
       {/* The hero: today's fuel, filling once from E towards F. */}
       <View style={styles.hero} accessible accessibilityLabel="Example: 2,180 calories today, 160 added for training">
-        <FuelGauge left={2180 - eaten} target={2180} size={230} value="2,180" caption="+160 for training" />
+        <ChalkTally
+          left={800}
+          target={2180}
+          value="2,180"
+          caption="kcal today, +160 for training"
+          style={{ alignSelf: 'stretch' }}
+        />
       </View>
 
       {/* Your Stoke account first; the data source is chosen and connected right after. */}
@@ -155,8 +135,8 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.ink, paddingHorizontal: 20 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   hero: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 200 },
-  wordmark: { fontSize: 24, letterSpacing: -0.6, color: colors.text },
-  headline: { fontSize: 38, lineHeight: 42, letterSpacing: -1, color: colors.text },
+  wordmark: { fontFamily: NUMBERS_FONT, fontSize: 30, color: colors.text },
+  headline: { fontFamily: HERO_FONT, fontSize: 52, lineHeight: 52, color: colors.text },
   lead: { fontSize: 17, lineHeight: 24, color: colors.soft },
   card: {
     flexDirection: 'row',

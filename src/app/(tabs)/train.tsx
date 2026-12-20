@@ -2,13 +2,14 @@
 // and your logged workouts.
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Body3D, type BodyView } from '@/components/body3d';
 import { LOAD_COLORS, loadColor, MUSCLE_SHAPES } from '@/components/body3d/model';
 import { GROUPS, type Group } from '@/components/muscle-map';
+import { Icon } from '@/components/icon';
 import { Overline } from '@/components/ui';
 import { GROUPS as MUSCLE_GROUPS, muscleDef, type GroupKey } from '@/lib/muscles';
 import {
@@ -26,15 +27,15 @@ import {
 } from '@/lib/training';
 import { useProfile } from '@/lib/profile';
 import { useTraining } from '@/lib/use-training';
-import { colors, numbers, words } from '@/theme/tokens';
+import { colors, numbers, words, screenTitle } from '@/theme/tokens';
 
 function status(load: number) {
-  if (load >= 65) return { text: 'Still loaded: rest it 1 to 2 more days', color: '#FF7A72' };
+  if (load >= 65) return { text: 'Still loaded: rest it 1 to 2 more days', color: colors.low };
   if (load >= 35) return { text: 'Working: light work is fine', color: colors.carbs };
-  return { text: 'Fresh: ready to train', color: colors.fuel };
+  return { text: 'Fresh: ready to train', color: colors.good };
 }
 
-const fmtKg = (n: number) => `${Math.round(n).toLocaleString('en-US')} kg`;
+const fmtKg = (n: number) => `${Math.round(n).toLocaleString('en-US')} kg`;
 const pct = (n: number | null) => (n == null ? null : `${n >= 0 ? '+' : ''}${n}%`);
 
 const groupOf = (m: string | null): Group => GROUPS.find((g) => m && g.muscles.includes(m))?.key ?? 'back';
@@ -57,8 +58,8 @@ function LoadChart({ series }: { series: { day: string; load: number }[] }) {
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
         accessibilityLabel={`Load over ${series.length} days, now ${last?.load ?? 0}`}>
-        <Line x1={8} x2={W - 8} y1={y(65)} y2={y(65)} stroke="#5A2A28" strokeDasharray="4 4" strokeWidth={1} />
-        <Line x1={8} x2={W - 8} y1={y(35)} y2={y(35)} stroke="#5A4420" strokeDasharray="4 4" strokeWidth={1} />
+        <Line x1={8} x2={W - 8} y1={y(65)} y2={y(65)} stroke={colors.low} strokeDasharray="4 4" strokeWidth={1} />
+        <Line x1={8} x2={W - 8} y1={y(35)} y2={y(35)} stroke={colors.middling} strokeDasharray="4 4" strokeWidth={1} />
         <Polyline
           points={series.map((p, i) => `${x(i).toFixed(1)},${y(p.load).toFixed(1)}`).join(' ')}
           fill="none"
@@ -114,7 +115,7 @@ function MuscleCard({
         ? `Fresh in about ${Math.ceil(hours)} h`
         : `Fresh in about ${(hours / 24).toFixed(1)} days`;
   return (
-    <View style={[styles.card, { gap: 12, padding: 14 }]}>
+    <View style={[styles.card, { gap: 12, paddingVertical: 14 }]}>
       <View style={styles.rowBetween}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={[words(600), { fontSize: 17, color: colors.text }]}>{shape.label}</Text>
@@ -204,7 +205,7 @@ function MuscleCard({
 
 export default function TrainScreen() {
   const insets = useSafeAreaInsets();
-  const { byId, exercises: catalogue, sessions, load, loaded, error, weight, recovery } = useTraining();
+  const { byId, exercises: catalogue, sessions, load, loaded, error, weight, recovery, reload } = useTraining();
   const [muscle, setMuscle] = useState<string | null>(null);
   const [group, setGroup] = useState<GroupKey>('chest');
   const [view, setView] = useState<BodyView>('load');
@@ -255,9 +256,10 @@ export default function TrainScreen() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.ink }}
-      contentContainerStyle={[styles.page, { paddingTop: insets.top + 12 }]}>
+      contentContainerStyle={[styles.page, { paddingTop: insets.top + 12 }]}
+      refreshControl={<RefreshControl refreshing={false} onRefresh={reload} tintColor={colors.ember} />}>
       <View style={{ gap: 2 }}>
-        <Text style={[words(600), styles.title]} accessibilityRole="header">
+        <Text style={screenTitle} accessibilityRole="header">
           Train
         </Text>
       </View>
@@ -267,15 +269,15 @@ export default function TrainScreen() {
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[words(600), { fontSize: 15, color: colors.text }]}>
               {plan
-                ? `${plan.name}, ${plan.duration_min} min, ${plan.exercises.length} exercises`
+                ? `${plan.name}, ${plan.duration_min} min, ${plan.exercises.length} exercises`
                 : 'Plan today’s session'}
             </Text>
           </View>
-          <Text style={[words(400), { fontSize: 20, color: colors.fuel }]}>›</Text>
+          <Icon name="chevron" size={15} color={colors.yellow} strokeWidth={2.4} />
         </Pressable>
       </Link>
 
-      <View style={[styles.card, { padding: 0, overflow: 'hidden', gap: 0 }]}>
+      <View style={styles.bodyFrame}>
         <View style={styles.viewToggle} accessibilityRole="tablist">
           {(['load', 'anatomy'] as const).map((v) => (
             <Pressable
@@ -370,7 +372,7 @@ export default function TrainScreen() {
           recovery={recovery}
         />
       ) : (
-        <View style={[styles.card, { gap: 10, padding: 14 }]}>
+        <View style={[styles.card, { gap: 10, paddingVertical: 14 }]}>
           <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Most loaded right now</Text>
           {ranked
             .filter((m) => m.load > 0)
@@ -447,7 +449,7 @@ export default function TrainScreen() {
                   , {s.gym_sets.length} sets, {names.length} {names.length === 1 ? 'exercise' : 'exercises'}
                 </Text>
               </View>
-              <Text style={[words(400), { fontSize: 18, color: colors.muted }]}>›</Text>
+              <Icon name="chevron" size={15} color={colors.muted} strokeWidth={2.4} />
             </Pressable>
           );
         })}
@@ -464,24 +466,31 @@ export default function TrainScreen() {
 const styles = StyleSheet.create({
   page: { paddingHorizontal: 20, paddingBottom: 120, gap: 12 },
   title: { fontSize: 24, letterSpacing: -0.3, color: colors.text },
+  // Plan session: a ruled row on the board with a yellow chevron.
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: colors.fuelDeep,
-    borderWidth: 1,
-    borderColor: colors.fuelBorder,
-    borderRadius: 16,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
+    minHeight: 52,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.rule,
   },
+  // Sections are written on the board between rules; only the body sits in the dashed frame.
   card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 18,
-    padding: 12,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.rule,
+    paddingVertical: 12,
     gap: 8,
+  },
+  bodyFrame: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.dash,
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   legend: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
   small: { fontSize: 11, color: colors.muted },
@@ -501,7 +510,7 @@ const styles = StyleSheet.create({
     right: 10,
     zIndex: 2,
     flexDirection: 'row',
-    backgroundColor: 'rgba(18,20,24,0.85)',
+    backgroundColor: colors.board,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: 10,

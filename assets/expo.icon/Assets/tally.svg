@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- A gate of five chalk strokes, about 68% of the canvas, each a touch different so it reads as drawn by hand. -->
+  <g fill="none" stroke="#F2E16B" stroke-linecap="round">
+    <path stroke-width="90" d="M294 204Q286 512 298 822"/>
+    <path stroke-width="84" d="M438 198Q446 508 434 826"/>
+    <path stroke-width="88" d="M584 206Q578 514 588 818"/>
+    <path stroke-width="86" d="M728 200Q736 510 724 824"/>
+    <path stroke-width="92" d="M196 702Q520 548 828 326"/>
+  </g>
+</svg>

@@ -54,7 +54,7 @@ export default function PlanScreen() {
         <View style={{ flex: 1, gap: 2 }}>
           <Overline>Today, {date}</Overline>
           <Text style={[words(600), styles.title]} accessibilityRole="header" numberOfLines={2}>
-            {plan ? `${plan.name}, ${plan.duration_min} min` : 'Suggested session'}
+            {plan ? `${plan.name}, ${plan.duration_min} min` : 'Suggested session'}
           </Text>
         </View>
       </View>
@@ -106,7 +106,7 @@ export default function PlanScreen() {
                     <View style={{ alignItems: 'flex-end', gap: 3 }}>
                       <Text style={[numbers, { fontSize: 17, color: colors.text }]}>
                         {e.sets} × {e.reps}
-                        {e.weight_kg ? `, ${e.weight_kg} kg` : ''}
+                        {e.weight_kg ? `, ${e.weight_kg} kg` : ''}
                       </Text>
                       <Text style={[words(up ? 700 : 600), up ? styles.badgeUp : styles.badgeSame]}>{e.change}</Text>
                     </View>
@@ -224,9 +224,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    backgroundColor: '#0E1A2A',
+    backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: '#1F3A5C',
+    borderColor: colors.rule,
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 14,

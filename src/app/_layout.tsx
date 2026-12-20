@@ -1,3 +1,7 @@
+import {
+  BigShouldersDisplay_800ExtraBold,
+  BigShouldersDisplay_900Black,
+} from '@expo-google-fonts/big-shoulders-display';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -20,6 +24,7 @@ import {
   Inter_500Medium,
   Inter_600SemiBold,
   Inter_700Bold,
+  HERO_FONT,
   NUMBERS_FONT,
 } from '@/theme/tokens';
 
@@ -27,7 +32,8 @@ SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
-    [NUMBERS_FONT]: require('../../assets/fonts/ArchivoExpanded-ExtraBold.ttf'),
+    [NUMBERS_FONT]: BigShouldersDisplay_800ExtraBold,
+    [HERO_FONT]: BigShouldersDisplay_900Black,
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,

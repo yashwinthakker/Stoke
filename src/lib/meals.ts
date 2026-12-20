@@ -82,11 +82,20 @@ export async function getMeal(id: string): Promise<Meal | null> {
   return data ? normalise(data as Meal) : null;
 }
 
+/** The day new meals go to: today, or an earlier day Today was showing when + was tapped. */
+let logDay: string | null = null;
+export function setLogDay(day: string | null) {
+  logDay = day && day < localToday() ? day : null;
+}
+
 async function newMeal(fields: Partial<Meal>): Promise<string> {
-  const now = new Date().toISOString();
+  const now = new Date();
+  // An earlier day keeps the time of day it is now, so the meal sorts sensibly in that day.
+  const day = logDay ?? localToday();
+  const eatenAt = logDay ? new Date(`${logDay}T${now.toTimeString().slice(0, 8)}`).toISOString() : now.toISOString();
   const { data, error } = await supabase
     .from('meals')
-    .insert({ eaten_at: now, day: localToday(), status: 'estimating', ...fields })
+    .insert({ eaten_at: eatenAt, day, status: 'estimating', ...fields })
     .select('id')
     .single();
   if (error) throw new Error(error.message);
@@ -94,7 +103,8 @@ async function newMeal(fields: Partial<Meal>): Promise<string> {
 }
 
 /** Saves a meal described in words (typed or dictated); the AI reads it next. */
-export const logWords = (text: string, source: 'text' | 'voice' | 'siri') => newMeal({ source, raw_input: text.trim() });
+export const logWords = (text: string, source: 'text' | 'voice' | 'siri') =>
+  newMeal({ source, raw_input: text.trim() });
 
 /** Shrinks the photo, saves the meal, and uploads the photo to the private bucket. */
 export async function logPhoto(uri: string, note?: string): Promise<string> {
@@ -137,7 +147,10 @@ export async function saveMeal(mealId: string, items: FoodDraft[], title?: strin
       .insert(items.map((f, i) => ({ ...f, meal_id: mealId, position: i })));
     if (error) throw new Error(error.message);
   }
-  const fallbackTitle = items.map((f) => f.name).slice(0, 3).join(', ');
+  const fallbackTitle = items
+    .map((f) => f.name)
+    .slice(0, 3)
+    .join(', ');
   const { error } = await supabase
     .from('meals')
     .update({ status: 'ready', title: (title || fallbackTitle || 'Meal').slice(0, 60) })
@@ -202,7 +215,10 @@ export async function logAgain(name: string, items: FoodDraft[]): Promise<string
 export async function logFavourite(fav: Favourite): Promise<string> {
   const id = await newMeal({ source: 'favourite', status: 'ready', title: fav.name });
   await saveMeal(id, fav.items, fav.name);
-  await supabase.from('favourites').update({ use_count: fav.use_count + 1 }).eq('id', fav.id);
+  await supabase
+    .from('favourites')
+    .update({ use_count: fav.use_count + 1 })
+    .eq('id', fav.id);
   return id;
 }
 

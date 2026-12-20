@@ -7,6 +7,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { Icon } from '@/components/icon';
 import { fromIso, isoDay, parseDate, showDate } from '@/lib/day-input';
 import { goalFromText, retitle, type GoalKind, type UserGoal } from '@/lib/goal-math';
+import { useDataSource } from '@/lib/source';
 import { colors, radius, words } from '@/theme/tokens';
 
 const KIND_LABEL: Record<GoalKind, string> = {
@@ -40,7 +41,9 @@ function dayText(iso: string): string {
 }
 
 /** The line under a card's title: an event shows its day; a goal on an event's day says "by Shaadi". */
-function subtitle(g: UserGoal, all: UserGoal[]): string | null {
+function subtitle(g: UserGoal, all: UserGoal[], source: string | null): string | null {
+  // WHOOP doesn't share VO2 max, so a VO2 goal can only show progress from Apple Health.
+  if (source === 'whoop' && /vo2/i.test(g.title)) return 'Tracked with Apple Health only';
   if (!g.date) return null;
   if (g.kind === 'event') return dayText(g.date);
   const event = all.find((e) => e.kind === 'event' && e.date === g.date);
@@ -102,6 +105,7 @@ function DateRow({ date, onChange }: { date?: string; onChange: (date: string | 
 
 export function GoalCards({ goals, onChange }: { goals: UserGoal[]; onChange: (goals: UserGoal[]) => void }) {
   const [editing, setEditing] = useState<number | null>(null);
+  const source = useDataSource();
   const set = (i: number, g: UserGoal) => onChange(goals.map((x, j) => (j === i ? g : x)));
   const remove = (i: number) => {
     setEditing(null);
@@ -156,7 +160,9 @@ export function GoalCards({ goals, onChange }: { goals: UserGoal[]; onChange: (g
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={[words(500), styles.kind]}>{KIND_LABEL[g.kind]}</Text>
                   <Text style={[words(600), styles.title]}>{g.title || 'New goal'}</Text>
-                  {subtitle(g, goals) ? <Text style={[words(400), styles.date]}>{subtitle(g, goals)}</Text> : null}
+                  {subtitle(g, goals, source) ? (
+                    <Text style={[words(400), styles.date]}>{subtitle(g, goals, source)}</Text>
+                  ) : null}
                 </View>
                 <Icon name="chevron" size={16} color={colors.muted} strokeWidth={2.4} />
               </Pressable>
@@ -181,10 +187,20 @@ export function GoalCards({ goals, onChange }: { goals: UserGoal[]; onChange: (g
 }
 
 const styles = StyleSheet.create({
-  group: { borderRadius: radius.card, backgroundColor: colors.surface, overflow: 'hidden' },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  cardOn: { flexDirection: 'column', alignItems: 'stretch', gap: 10, backgroundColor: colors.raised },
+  group: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.rule },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+  divided: { borderTopWidth: 1, borderTopColor: colors.rule },
+  cardOn: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 10,
+    marginVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: radius.card,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.dash,
+  },
   kind: { fontSize: 13, color: colors.muted },
   title: { fontSize: 18, color: colors.text },
   date: { fontSize: 14, color: colors.soft },

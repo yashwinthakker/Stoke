@@ -89,7 +89,7 @@ export default function MetricScreen() {
     def.key === 'fuel' && kcalTarget
       ? `${fmt(todayDay?.kcal ?? 0)} of ${fmt(kcalTarget)} eaten`
       : def.key === 'protein' && todayDay?.targetProtein
-        ? `of ${todayDay.targetProtein} g`
+        ? `of ${todayDay.targetProtein} g`
         : null;
 
   return (

@@ -39,11 +39,7 @@ function summaryLine(d: DaySummary): string {
 }
 
 function Over({ children, color = colors.muted }: { children: string; color?: string }) {
-  return (
-    <Text style={[words(600), { fontSize: 10, letterSpacing: 1.4, textTransform: 'uppercase', color }]}>
-      {children}
-    </Text>
-  );
+  return <Text style={[words(600), { fontSize: 13, color }]}>{children}</Text>;
 }
 
 export default function ShareScreen() {
@@ -148,7 +144,7 @@ export default function ShareScreen() {
                   <View style={styles.stat}>
                     <Over>Protein</Over>
                     <Text style={[numbers, styles.statValue, { color: colors.protein }]}>
-                      {Math.round(summary.protein)} g
+                      {Math.round(summary.protein)} g
                     </Text>
                   </View>
                   <View style={styles.stat}>

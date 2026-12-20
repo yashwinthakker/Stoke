@@ -11,7 +11,17 @@ import { dayLabel, fmt } from '@/data/sample-day';
 import { getBrief, type DayReview } from '@/lib/briefs';
 import { colors, numbers, words } from '@/theme/tokens';
 
-function Stat({ label, value, of, color = colors.text }: { label: string; value: string; of?: string; color?: string }) {
+function Stat({
+  label,
+  value,
+  of,
+  color = colors.text,
+}: {
+  label: string;
+  value: string;
+  of?: string;
+  color?: string;
+}) {
   return (
     <View style={{ width: '46%', gap: 2 }}>
       <Text style={[words(400), { fontSize: 11, color: colors.muted }]}>{label}</Text>
@@ -106,7 +116,9 @@ export default function ReviewScreen() {
         {busy ? (
           <View style={[styles.card, { alignItems: 'center', paddingVertical: 28, gap: 10 }]}>
             <ActivityIndicator color={colors.fuel} />
-            <Text style={[words(500), { fontSize: 15, color: colors.text }]}>Your nutritionist and trainer are reviewing today…</Text>
+            <Text style={[words(500), { fontSize: 15, color: colors.text }]}>
+              Your nutritionist and trainer are reviewing today…
+            </Text>
           </View>
         ) : null}
         {error ? (
@@ -123,11 +135,15 @@ export default function ReviewScreen() {
             <View style={[styles.card, styles.scoreCard]}>
               <Ring value={score ?? 0} label={score == null ? '–' : String(score)} caption="SCORE" size={80} />
               <View style={styles.stats}>
-                <Stat label="Calories" value={fmt(review.eaten_kcal)} of={review.target_kcal ? fmt(review.target_kcal) : undefined} />
+                <Stat
+                  label="Calories"
+                  value={fmt(review.eaten_kcal)}
+                  of={review.target_kcal ? fmt(review.target_kcal) : undefined}
+                />
                 <Stat
                   label="Protein"
                   value={String(Math.round(review.eaten_protein_g))}
-                  of={review.target_protein_g ? `${review.target_protein_g} g` : undefined}
+                  of={review.target_protein_g ? `${review.target_protein_g} g` : undefined}
                   color={colors.protein}
                 />
                 <Stat label="Load" value={review.strain != null ? Number(review.strain).toFixed(1) : '–'} />
@@ -143,8 +159,8 @@ export default function ReviewScreen() {
               title="Nutritionist"
               icon="M12 3c-4 4-6 7-6 10a6 6 0 0 0 12 0c0-3-2-6-6-10z"
               tint={colors.protein}
-              bg="#0E1A2A"
-              border="#1F3A5C"
+              bg="transparent"
+              border={colors.rule}
               lines={[
                 ['Good', review.nutrition_good],
                 ['Fix', review.nutrition_fix],
@@ -154,25 +170,33 @@ export default function ReviewScreen() {
               title="Trainer"
               icon="M6 8v8M18 8v8M3 10.5v3M21 10.5v3M6 12h12"
               tint={colors.fuel}
-              bg={colors.fuelDeep}
-              border={colors.fuelBorder}
+              bg="transparent"
+              border={colors.rule}
               lines={[
                 ['Good', review.training_good],
                 ['Watch', review.training_watch],
               ]}
             />
 
-            <Pressable style={[styles.card, styles.tomorrow]} onPress={() => router.push('/plan')} accessibilityRole="button">
+            <Pressable
+              style={[styles.card, styles.tomorrow]}
+              onPress={() => router.push('/plan')}
+              accessibilityRole="button">
               <View style={{ flex: 1, gap: 3 }}>
                 <Overline>Tomorrow</Overline>
                 <Text style={[words(600), { fontSize: 15, color: colors.text }]}>{review.tomorrow_focus}</Text>
                 <Text style={[words(400), { fontSize: 12, color: colors.muted }]}>Open a suggested session</Text>
               </View>
-              <Text style={[words(400), { fontSize: 20, color: colors.fuel }]}>›</Text>
+              <Icon name="chevron" size={15} color={colors.yellow} strokeWidth={2.4} />
             </Pressable>
 
-            <Pressable onPress={() => load(true)} accessibilityRole="button" style={{ alignSelf: 'center', paddingVertical: 8 }}>
-              <Text style={[words(600), { fontSize: 13, color: colors.muted }]}>Logged more since? Update the review</Text>
+            <Pressable
+              onPress={() => load(true)}
+              accessibilityRole="button"
+              style={{ alignSelf: 'center', paddingVertical: 8 }}>
+              <Text style={[words(600), { fontSize: 13, color: colors.muted }]}>
+                Logged more since? Update the review
+              </Text>
             </Pressable>
           </>
         ) : null}
@@ -202,11 +226,17 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 24, letterSpacing: -0.3, color: colors.text },
   body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
-  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: 18, padding: 14 },
+  card: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    borderRadius: 18,
+    padding: 14,
+  },
   scoreCard: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   stats: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, columnGap: 12 },
   advice: { borderWidth: 1, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14, gap: 6 },
-  adviceText: { fontSize: 14, lineHeight: 20, color: '#D7DCE3' },
+  adviceText: { fontSize: 14, lineHeight: 20, color: colors.chalkSoft },
   tomorrow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, paddingVertical: 12 },
   footer: { paddingHorizontal: 16, paddingTop: 10 },
   button: { height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

@@ -4,6 +4,7 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/barlow-semi-condensed": "^0.4.1",
+    "@expo-google-fonts/big-shoulders-display": "^0.2.3",
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo/ui": "~58.1.1",
     "@kingstinct/react-native-healthkit": "^16.2.0",

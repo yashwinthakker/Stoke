@@ -32,18 +32,20 @@ import {
   eventFromGoals,
   goalFromText,
   legacyGoals,
+  paceOptions,
   paceRate,
   type EngineGoal,
   type UserGoal,
 } from '@/lib/goal-math';
 import { GoalReadError, parseGoals } from '@/lib/goals';
+import { cmToFtIn, ftInToCm } from '@/lib/units';
 import { useHealth } from '@/lib/health';
 import { useSession, type DataSource } from '@/lib/session';
 import { listen, speechAvailable, type Listening } from '@/lib/speech';
 import { localToday, useWhoop } from '@/lib/whoop';
 import { useProfile, type Profile } from '@/lib/profile';
-import { ACTIVITIES, baseTargets, type Activity, type Body, type Sex } from '@/lib/targets';
-import { colors, numbers, radius, words } from '@/theme/tokens';
+import { ACTIVITIES, baseTargets, type Activity, type Body, type Pace, type Sex } from '@/lib/targets';
+import { colors, numbers, radius, words, screenTitle } from '@/theme/tokens';
 
 const DIETS = ['Anything', 'Vegetarian', 'Eggetarian', 'Vegan', 'Pescatarian'];
 const SEXES: { key: Sex; label: string }[] = [
@@ -73,6 +75,22 @@ export type StepKey = 'connect' | 'goals' | 'goalCards' | 'body' | 'training' | 
 
 const SOURCE_NAME: Record<DataSource, string> = { apple: 'Apple Health', whoop: 'WHOOP' };
 const GOAL_EXAMPLE = 'Lose 8 kg before my shaadi in March and get my VO2 max up';
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+/** "2027-03-20" → "20 March". */
+const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTH_NAMES[Number(iso.slice(5, 7)) - 1]}`;
 const AIMS: { key: EngineGoal; label: string }[] = [
   { key: 'performance', label: 'Fuel training' },
   { key: 'lose_fat', label: 'Lose fat' },
@@ -86,11 +104,11 @@ function Radio({ on }: { on: boolean }) {
   return (
     <View style={[styles.radio, on && styles.radioOn]}>
       {on ? (
-        <Svg width={12} height={12} viewBox="0 0 24 24">
+        <Svg width={20} height={20} viewBox="0 0 24 24">
           <Path
-            d="M5 12l5 5 9-10"
-            stroke={colors.ink}
-            strokeWidth={4}
+            d="M4 12.5l5.5 5.5L20 6"
+            stroke={colors.yellow}
+            strokeWidth={3.4}
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -161,6 +179,90 @@ function Field({
   );
 }
 
+/** Height in cm or in feet and inches; always kept as centimetres. */
+function HeightField({ value, onChange }: { value: string; onChange: (cm: string) => void }) {
+  // People in the US and UK usually think in feet; everyone else in centimetres.
+  const [feet, setFeet] = useState(() => /-(US|GB)$/.test(Intl.DateTimeFormat().resolvedOptions().locale));
+  const cm = Number(value.replace(',', '.'));
+  const known = cm > 0 ? cmToFtIn(cm) : null;
+  const [ft, setFt] = useState(known ? String(known.ft) : '');
+  const [inch, setInch] = useState(known ? String(known.inch) : '');
+  const setBoth = (f: string, i: string) => {
+    setFt(f);
+    setInch(i);
+    onChange(f || i ? String(ftInToCm(Number(f), Number(i))) : '');
+  };
+  return (
+    <View style={styles.group}>
+      <View style={styles.labelRow}>
+        <Label>Height</Label>
+        <View style={styles.unitSwitch} accessibilityRole="radiogroup">
+          {(['cm', 'ft'] as const).map((u) => {
+            const on = (u === 'ft') === feet;
+            return (
+              <Pressable
+                key={u}
+                onPress={() => {
+                  if (u === 'ft' && cm > 0) {
+                    const f = cmToFtIn(cm);
+                    setFt(String(f.ft));
+                    setInch(String(f.inch));
+                  }
+                  setFeet(u === 'ft');
+                }}
+                style={[styles.unitOption, on && styles.unitOn]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={u === 'ft' ? 'Feet and inches' : 'Centimetres'}>
+                <Text style={[words(600), { fontSize: 13, color: on ? colors.ink : colors.muted }]}>
+                  {u === 'ft' ? 'ft in' : 'cm'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      {feet ? (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {(
+            [
+              [ft, (t: string) => setBoth(t, inch), 'ft', '5', 'Feet'],
+              [inch, (t: string) => setBoth(ft, t), 'in', '10', 'Inches'],
+            ] as const
+          ).map(([v, set, unit, ph, a11y]) => (
+            <View key={unit} style={[styles.inputRow, { flex: 1 }]}>
+              <TextInput
+                value={v}
+                onChangeText={set}
+                keyboardType="number-pad"
+                maxLength={2}
+                placeholder={ph}
+                placeholderTextColor={PLACEHOLDER}
+                style={[numbers, styles.numberInput]}
+                accessibilityLabel={a11y}
+              />
+              <Text style={[words(500), { fontSize: 15, color: colors.muted, flexShrink: 0 }]}>{unit}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View style={styles.inputRow}>
+          <TextInput
+            value={value}
+            onChangeText={onChange}
+            keyboardType="decimal-pad"
+            placeholder="175"
+            placeholderTextColor={PLACEHOLDER}
+            style={[numbers, styles.numberInput]}
+            accessibilityLabel="Height in centimetres"
+          />
+          <Text style={[words(500), { fontSize: 15, color: colors.muted, flexShrink: 0 }]}>cm</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
 function TextField({
   label,
   value,
@@ -220,6 +322,13 @@ export function Setup({
   );
   const whoopConnected = !!whoop.status?.connected;
   const sourceConnected = source === 'whoop' ? whoopConnected : source === 'apple' ? health.connected : false;
+  // Connected and synced, but no Health days came back: read access was probably turned off.
+  const appleEmpty =
+    source === 'apple' &&
+    health.connected &&
+    !!health.lastSyncedAt &&
+    !health.busy &&
+    !(whoop.latest && whoop.latest.source === 'apple');
   // "How active is your day?" only matters when the burn can't be measured. WHOOP always
   // measures it; Apple Health does with a Watch. Decided once, right after connecting.
   const [askActivity, setAskActivity] = useState(!(health.connected || whoopConnected));
@@ -277,6 +386,9 @@ export function Setup({
     );
   });
   const [aim, setAim] = useState<EngineGoal | null>(null);
+  const [showAim, setShowAim] = useState(false);
+  // A pace picked under Change; otherwise the goals (or the last saved pace) decide.
+  const [pickedPace, setPickedPace] = useState<Pace | null>(null);
   const [goalNote, setGoalNote] = useState('');
   const [listening, setListening] = useState(false);
   const mic = useRef<Listening | null>(null);
@@ -312,8 +424,26 @@ export function Setup({
   // A pace someone picked before ("Faster") stays when the goals don't call for a different one.
   const datedWeight = usable.some((g) => g.kind === 'weight' && g.date && g.target);
   const keepPace = !firstRun && !aim && !datedWeight && profile?.goal === goal && profile?.goal_pace;
-  const pace = (keepPace ? profile!.goal_pace : engine.pace) ?? 'steady';
+  const pace = pickedPace ?? (keepPace ? profile!.goal_pace : engine.pace) ?? 'steady';
   const event = eventFromGoals(usable);
+  // The plan in words. A clear weight goal is stated, not asked again; the Lose fat /
+  // Maintain / Build choice shows when goals are vague or clash, or when they tap Change.
+  const weightGoalCard = usable.find((g) => g.kind === 'weight');
+  const kgSaid =
+    weightGoalCard?.target && /kg/i.test(weightGoalCard.target.unit) ? Math.abs(weightGoalCard.target.value) : null;
+  // The line states the pace the targets are actually built on, and what it reaches by the date.
+  const options = paceOptions(goal, kgSaid, weightGoalCard?.date ?? null, today);
+  const chosen = options.find((o) => o.pace === pace);
+  const rate = chosen?.rate ?? paceRate(goal, pace);
+  const aimLine =
+    goal === 'lose_fat' || goal === 'build_muscle'
+      ? `About ${rate} kg a week ${goal === 'lose_fat' ? 'down' : 'up'}${
+          chosen?.kg && weightGoalCard?.date ? `, ${chosen.kg} kg by ${dayMonth(weightGoalCard.date)}` : ''
+        }.`
+      : goal === 'performance'
+        ? 'Stoke will fuel your training.'
+        : 'Stoke will keep you at maintenance.';
+  const askAim = showAim || !!aim || !weightGoalCard || !!engine.note?.includes('first');
   const weightGoal = usable.find((g) => g.kind === 'weight' && g.target && /kg/i.test(g.target.unit));
   const notTraining = training.includes(NOT_TRAINING);
   const body: Body | null = bodyValid
@@ -392,6 +522,7 @@ export function Setup({
       setGoalNote(r.note);
       setParsedText(goalText);
       setAim(null);
+      setPickedPace(null);
       setIndex(index + 1);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't read that.";
@@ -536,11 +667,11 @@ export function Setup({
 
         {step === 'connect' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               {source ? `Connect ${SOURCE_NAME[source]}` : 'Where does your data live?'}
             </Text>
             <Text style={[words(400), styles.sub]}>
-              {source ? 'Targets follow your sleep and training.' : 'Stoke needs one to work.'}
+              {source ? 'Targets follow your sleep and training.' : 'An iPhone on its own is enough.'}
             </Text>
             {!source ? (
               <View style={{ gap: 12, marginTop: 24 }}>
@@ -563,6 +694,12 @@ export function Setup({
                     : 'WHOOP sign-in is skipped in the web preview.'
                   : 'Stoke only reads, and never sells your data.'}
             </Text>
+            {appleEmpty ? (
+              <Text style={[words(500), styles.warn]}>
+                Stoke can&apos;t see Health data. In Settings, open Health, then Data Access, then Stoke, and turn
+                everything on.
+              </Text>
+            ) : null}
             {health.message && source === 'apple' ? (
               <Text style={[words(500), styles.warn]}>{health.message}</Text>
             ) : null}
@@ -574,7 +711,7 @@ export function Setup({
 
         {step === 'goals' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               What are you working towards?
             </Text>
             <Text style={[words(400), styles.sub]}>In your own words. Say it or type it.</Text>
@@ -607,7 +744,7 @@ export function Setup({
 
         {step === 'goalCards' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               Your goals
             </Text>
             <Text style={[words(400), styles.sub]}>Tap one to change it.</Text>
@@ -616,35 +753,72 @@ export function Setup({
             </View>
             {usable.length ? (
               <View style={styles.aim}>
-                <Text style={[words(600), { fontSize: 15, color: colors.text }]}>
-                  {goal === 'lose_fat'
-                    ? `About ${paceRate(goal, pace)} kg a week down.`
-                    : goal === 'build_muscle'
-                      ? `About ${paceRate(goal, pace)} kg a week up, lean.`
-                      : goal === 'performance'
-                        ? 'Stoke will fuel your training.'
-                        : 'Stoke will keep you at maintenance.'}
-                </Text>
+                <View style={styles.aimHead}>
+                  <Text style={[words(600), { fontSize: 15, lineHeight: 21, color: colors.text, flex: 1 }]}>
+                    {aimLine}
+                  </Text>
+                  {!askAim ? (
+                    <Pressable onPress={() => setShowAim(true)} hitSlop={10} accessibilityRole="button">
+                      <Text style={[words(600), { fontSize: 14, color: colors.emberText }]}>Change</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
                 {engine.note ? (
                   <Text style={[words(400), { fontSize: 14, color: colors.soft }]}>{engine.note}</Text>
                 ) : null}
-                <View style={styles.aimSwitch} accessibilityRole="radiogroup">
-                  {AIMS.filter((a) => a.key !== 'performance' || goal === 'performance').map((a) => {
-                    const on = goal === a.key;
-                    return (
-                      <Pressable
-                        key={a.key}
-                        onPress={() => setAim(a.key)}
-                        style={[styles.aimOption, on && styles.aimOptionOn]}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: on }}>
-                        <Text style={[words(600), { fontSize: 14, color: on ? colors.ink : colors.soft }]}>
-                          {a.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                {askAim ? (
+                  <View style={styles.aimSwitch} accessibilityRole="radiogroup">
+                    {AIMS.filter((a) => a.key !== 'performance' || goal === 'performance').map((a) => {
+                      const on = goal === a.key;
+                      return (
+                        <Pressable
+                          key={a.key}
+                          onPress={() => setAim(a.key)}
+                          style={[styles.aimOption, on && styles.aimOptionOn]}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: on }}>
+                          <Text style={[words(600), { fontSize: 14, color: on ? colors.ink : colors.soft }]}>
+                            {a.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+                {askAim && options.length ? (
+                  // Pace rows: what each pace gets to by the goal's date.
+                  <View style={styles.paces} accessibilityRole="radiogroup">
+                    {options.map((o) => {
+                      const on = o.pace === pace;
+                      const name = o.pace === 'gentle' ? 'Gentle' : o.pace === 'steady' ? 'Steady' : 'Faster';
+                      return (
+                        <Pressable
+                          key={o.pace}
+                          onPress={() => setPickedPace(o.pace)}
+                          style={styles.paceRow}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: on }}>
+                          <Text
+                            style={[
+                              words(on ? 600 : 500),
+                              { flex: 1, fontSize: 15, color: on ? colors.text : colors.soft },
+                            ]}>
+                            {name}:{' '}
+                            {o.kg != null && weightGoalCard?.date
+                              ? `${o.kg}\u00a0kg by ${dayMonth(weightGoalCard.date)}`
+                              : `about ${o.rate}\u00a0kg a week`}
+                          </Text>
+                          <Radio on={on} />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+                {kgSaid && (goal === 'maintain' || goal === 'performance') ? (
+                  <Text style={[words(400), { fontSize: 14, color: colors.soft }]}>
+                    Your {kgSaid}&nbsp;kg goal stays listed but won&apos;t set your food.
+                  </Text>
+                ) : null}
               </View>
             ) : (
               <Text style={[words(500), styles.warn]}>Add at least one goal.</Text>
@@ -655,7 +829,7 @@ export function Setup({
 
         {step === 'body' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               About you
             </Text>
             {fromHealth ? (
@@ -673,7 +847,7 @@ export function Setup({
                 </View>
               </View>
               <Field label="Year of birth" value={birthYear} onChange={setBirthYear} unit="" placeholder="1995" />
-              <Field label="Height" value={height} onChange={setHeight} unit="cm" placeholder="175" />
+              <HeightField value={height} onChange={setHeight} />
               <Field label="Weight" value={weight} onChange={setWeight} unit="kg" placeholder="72" />
             </View>
           </>
@@ -681,7 +855,7 @@ export function Setup({
 
         {step === 'training' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               How do you train?
             </Text>
             <Text style={[words(400), styles.sub]}>Pick all that apply.</Text>
@@ -742,7 +916,7 @@ export function Setup({
 
         {step === 'food' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               How do you eat?
             </Text>
             <View style={styles.stack}>
@@ -770,7 +944,7 @@ export function Setup({
 
         {step === 'life' ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               How active is your day?
             </Text>
             <Text style={[words(400), styles.sub]}>Outside training.</Text>
@@ -800,27 +974,29 @@ export function Setup({
 
         {step === 'targets' && preview ? (
           <>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
+            <Text style={screenTitle} accessibilityRole="header">
               Your daily targets
             </Text>
             <Text style={[words(400), styles.sub]}>Higher on hard training days.</Text>
-            <View style={styles.hero}>
-              <Text style={[words(500), styles.heroLabel]}>Calories</Text>
-              <Num value={fmt(preview.kcal)} unit=" kcal" size={60} color={colors.fuel} />
-            </View>
-            <View style={styles.macros}>
-              {(
-                [
-                  ['Protein', preview.protein, colors.protein],
-                  ['Carbs', preview.carbs, colors.carbs],
-                  ['Fat', preview.fat, colors.fat],
-                ] as const
-              ).map(([label, grams, color]) => (
-                <View key={label} style={styles.macro}>
-                  <Text style={[words(500), styles.heroLabel]}>{label}</Text>
-                  <Num value={grams} unit=" g" size={24} color={color} fit />
-                </View>
-              ))}
+            <View style={styles.targetFrame}>
+              <View style={styles.hero}>
+                <Text style={[words(500), styles.heroLabel]}>Calories</Text>
+                <Num value={fmt(preview.kcal)} unit=" kcal" size={60} color={colors.fuel} />
+              </View>
+              <View style={styles.macros}>
+                {(
+                  [
+                    ['Protein', preview.protein, colors.protein],
+                    ['Carbs', preview.carbs, colors.carbs],
+                    ['Fat', preview.fat, colors.fat],
+                  ] as const
+                ).map(([label, grams, color], i) => (
+                  <View key={label} style={[styles.macro, i > 0 && styles.macroDivided]}>
+                    <Text style={[words(500), styles.heroLabel]}>{label}</Text>
+                    <Num value={grams} unit=" g" size={24} color={color} fit />
+                  </View>
+                ))}
+              </View>
             </View>
             <Text style={[words(400), styles.fine]}>
               Pregnant, or have a medical or eating condition? Check with a doctor first.
@@ -885,11 +1061,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   progress: { flex: 1, flexDirection: 'row', gap: 6 },
+  // Steps as chalk rules on the board: 2 pt lines, the done ones in yellow.
   segment: {
     flex: 1,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.line,
+    height: 2,
+    backgroundColor: colors.rule,
   },
   title: {
     marginTop: 36,
@@ -905,16 +1081,15 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: colors.recoveryMid,
   },
-  options: { gap: 10, marginTop: 24 },
+  // Choices are ruled rows on the board; the chosen one gets the yellow tick and chalk-white words.
+  options: { marginTop: 24, borderTopWidth: 1, borderTopColor: colors.rule },
   option: {
-    padding: 16,
-    borderRadius: radius.card,
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.hairline,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.rule,
   },
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  optionOn: { backgroundColor: colors.fuelDeep, borderColor: colors.fuel },
+  optionOn: {},
   stack: { gap: 22, marginTop: 24 },
   group: { gap: 8 },
   hint: { fontSize: 13, color: colors.muted },
@@ -928,7 +1103,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioOn: { backgroundColor: colors.fuel, borderWidth: 0 },
+  // Chosen: a chalk-yellow tick, no filled dot.
+  radioOn: { borderWidth: 0 },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   days: { flexDirection: 'row', gap: 3 },
   pill: {
@@ -988,39 +1164,65 @@ const styles = StyleSheet.create({
     gap: 8,
     height: 48,
     borderRadius: radius.button,
-    backgroundColor: colors.emberTint,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.dash,
   },
-  aim: { gap: 4, marginTop: 20, padding: 16, borderRadius: radius.card, backgroundColor: colors.emberTint },
+  // The plan line is plain chalk text on the board, Change inline.
+  aim: { gap: 4, marginTop: 20 },
   aimSwitch: { flexDirection: 'row', gap: 6, marginTop: 12 },
+  paces: { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.rule },
+  paceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 48,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.rule,
+  },
+  aimHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   aimOption: {
     flex: 1,
     minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.chip,
-    backgroundColor: colors.fuelDeep,
     borderWidth: 1,
-    borderColor: colors.fuelBorder,
+    borderColor: colors.rule,
   },
-  aimOptionOn: { backgroundColor: colors.ember, borderColor: colors.ember },
+  aimOptionOn: { backgroundColor: colors.yellow, borderColor: colors.yellow },
   signOut: { marginLeft: 'auto', minHeight: 44, justifyContent: 'center' },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  unitSwitch: { flexDirection: 'row', gap: 4, padding: 3, borderRadius: 999, backgroundColor: colors.surface },
+  unitOption: {
+    minHeight: 30,
+    minWidth: 48,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+  },
+  unitOn: { backgroundColor: colors.ember },
   swap: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', marginTop: 4 },
   textButton: {
     alignSelf: 'flex-start',
     minHeight: 44,
     justifyContent: 'center',
   },
-  hero: { marginTop: 28, gap: 2 },
-  heroLabel: { fontSize: 13, color: colors.muted },
-  macros: { flexDirection: 'row', gap: 10, marginTop: 20 },
-  macro: {
-    flex: 1,
-    gap: 4,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: radius.tile,
-    backgroundColor: colors.surface,
+  targetFrame: {
+    marginTop: 28,
+    padding: 16,
+    gap: 16,
+    borderRadius: radius.card,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.dash,
   },
+  hero: { gap: 2 },
+  heroLabel: { fontSize: 13, color: colors.muted },
+  macros: { flexDirection: 'row', paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.rule },
+  macro: { flex: 1, gap: 4 },
+  macroDivided: { borderLeftWidth: 1, borderLeftColor: colors.rule, paddingLeft: 12 },
   fine: { marginTop: 28, fontSize: 13, lineHeight: 18, color: colors.muted },
   footer: { paddingHorizontal: 20, paddingTop: 10 },
   cta: {

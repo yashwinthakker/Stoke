@@ -5,6 +5,7 @@ import {
   applyAim,
   cleanGoals,
   legacyGoals,
+  paceOptions,
   paceRate,
   engineFrom,
   eventFromGoals,
@@ -14,26 +15,28 @@ import {
 } from './goal-math.ts';
 
 const TODAY = '2026-12-20';
+// The engine's pace and note; the weekly rate has its own test.
+const core = ({ perWeek: _rate, ...rest }: ReturnType<typeof engineFrom>) => rest;
 
 test('a dated loss picks the slowest pace that gets there: 8 kg in 12 weeks needs the fastest', () => {
   const goals: UserGoal[] = [
     { kind: 'weight', title: 'Lose 8 kg', target: { value: -8, unit: 'kg' }, date: '2027-03-15' },
   ];
-  assert.deepEqual(engineFrom(goals, 82, TODAY), { goal: 'lose_fat', pace: 'aggressive', note: null });
+  assert.deepEqual(core(engineFrom(goals, 82, TODAY)), { goal: 'lose_fat', pace: 'aggressive', note: null });
 });
 
 test('5 kg in 12 weeks is a steady loss (about 0.5 kg a week)', () => {
   const goals: UserGoal[] = [
     { kind: 'weight', title: 'Lose 5 kg', target: { value: -5, unit: 'kg' }, date: '2027-03-15' },
   ];
-  assert.deepEqual(engineFrom(goals, 82, TODAY), { goal: 'lose_fat', pace: 'steady', note: null });
+  assert.deepEqual(core(engineFrom(goals, 82, TODAY)), { goal: 'lose_fat', pace: 'steady', note: null });
 });
 
 test('a loss too fast for its date says what is realistic by then', () => {
   const goals: UserGoal[] = [
     { kind: 'weight', title: 'Lose 30 kg', target: { value: -30, unit: 'kg' }, date: '2027-01-20' },
   ];
-  assert.deepEqual(engineFrom(goals, 110, TODAY), {
+  assert.deepEqual(core(engineFrom(goals, 110, TODAY)), {
     goal: 'lose_fat',
     pace: 'aggressive',
     note: 'About 3 kg by 20 January at a safe pace.',
@@ -44,14 +47,14 @@ test('a slow dated gain is a gentle build', () => {
   const goals: UserGoal[] = [
     { kind: 'weight', title: 'Gain 3 kg', target: { value: 3, unit: 'kg' }, date: '2027-06-20' },
   ];
-  assert.deepEqual(engineFrom(goals, 70, TODAY), { goal: 'build_muscle', pace: 'gentle', note: null });
+  assert.deepEqual(core(engineFrom(goals, 70, TODAY)), { goal: 'build_muscle', pace: 'gentle', note: null });
 });
 
 test('a fast gain is capped with a note', () => {
   const goals: UserGoal[] = [
     { kind: 'weight', title: 'Gain 6 kg', target: { value: 6, unit: 'kg' }, date: '2027-02-20' },
   ];
-  assert.deepEqual(engineFrom(goals, 70, TODAY), {
+  assert.deepEqual(core(engineFrom(goals, 70, TODAY)), {
     goal: 'build_muscle',
     pace: 'aggressive',
     note: 'About 3.5 kg by 20 February at a lean pace.',
@@ -59,27 +62,33 @@ test('a fast gain is capped with a note', () => {
 });
 
 test('weight goals without a date use steady loss and gentle gain', () => {
-  assert.deepEqual(engineFrom([{ kind: 'weight', title: 'Lose 5 kg', target: { value: -5, unit: 'kg' } }], 80, TODAY), {
-    goal: 'lose_fat',
-    pace: 'steady',
-    note: null,
-  });
-  assert.deepEqual(engineFrom([{ kind: 'weight', title: 'Gain 4 kg', target: { value: 4, unit: 'kg' } }], 70, TODAY), {
-    goal: 'build_muscle',
-    pace: 'gentle',
-    note: null,
-  });
+  assert.deepEqual(
+    core(engineFrom([{ kind: 'weight', title: 'Lose 5 kg', target: { value: -5, unit: 'kg' } }], 80, TODAY)),
+    {
+      goal: 'lose_fat',
+      pace: 'steady',
+      note: null,
+    },
+  );
+  assert.deepEqual(
+    core(engineFrom([{ kind: 'weight', title: 'Gain 4 kg', target: { value: 4, unit: 'kg' } }], 70, TODAY)),
+    {
+      goal: 'build_muscle',
+      pace: 'gentle',
+      note: null,
+    },
+  );
 });
 
 test('a weight goal with a past date is treated as having no date', () => {
   const goals: UserGoal[] = [
     { kind: 'weight', title: 'Lose 5 kg', target: { value: -5, unit: 'kg' }, date: '2026-01-01' },
   ];
-  assert.deepEqual(engineFrom(goals, 80, TODAY), { goal: 'lose_fat', pace: 'steady', note: null });
+  assert.deepEqual(core(engineFrom(goals, 80, TODAY)), { goal: 'lose_fat', pace: 'steady', note: null });
 });
 
 test('a performance goal sets performance with no pace', () => {
-  assert.deepEqual(engineFrom([{ kind: 'performance', title: 'HYROX sub-90' }], 80, TODAY), {
+  assert.deepEqual(core(engineFrom([{ kind: 'performance', title: 'HYROX sub-90' }], 80, TODAY)), {
     goal: 'performance',
     pace: null,
     note: null,
@@ -88,12 +97,12 @@ test('a performance goal sets performance with no pace', () => {
 
 test('habits alone, or no goals, mean eating at maintenance', () => {
   const expected = { goal: 'maintain', pace: null, note: null };
-  assert.deepEqual(engineFrom([{ kind: 'habit', title: 'Eat more veg' }], 80, TODAY), expected);
-  assert.deepEqual(engineFrom([], 80, TODAY), expected);
+  assert.deepEqual(core(engineFrom([{ kind: 'habit', title: 'Eat more veg' }], 80, TODAY)), expected);
+  assert.deepEqual(core(engineFrom([], 80, TODAY)), expected);
 });
 
 test('a goal with no number or date ("get fit") still works', () => {
-  assert.deepEqual(engineFrom([{ kind: 'body', title: 'Get fit' }], 80, TODAY), {
+  assert.deepEqual(core(engineFrom([{ kind: 'body', title: 'Get fit' }], 80, TODAY)), {
     goal: 'maintain',
     pace: null,
     note: null,
@@ -147,7 +156,7 @@ test('retitling keeps the target when the new title has no kg number, and leaves
 });
 
 test('a weight goal with no number reads its direction from the words: "bulk up" gains', () => {
-  assert.deepEqual(engineFrom([{ kind: 'weight', title: 'Bulk up' }], 70, TODAY), {
+  assert.deepEqual(core(engineFrom([{ kind: 'weight', title: 'Bulk up' }], 70, TODAY)), {
     goal: 'build_muscle',
     pace: 'gentle',
     note: null,
@@ -158,7 +167,7 @@ test('a weight goal with no number reads its direction from the words: "bulk up"
 
 test('body goals about looking lean mean a steady fat loss; feeling fitter stays at maintenance', () => {
   for (const title of ['Get abs', 'Tone up', 'Look lean']) {
-    assert.deepEqual(engineFrom([{ kind: 'body', title }], 80, TODAY), {
+    assert.deepEqual(core(engineFrom([{ kind: 'body', title }], 80, TODAY)), {
       goal: 'lose_fat',
       pace: 'steady',
       note: null,
@@ -172,7 +181,7 @@ test('losing and gaining goals together: fat loss comes first, and says so', () 
     { kind: 'weight', title: 'Lose 4 kg', target: { value: -4, unit: 'kg' } },
     { kind: 'weight', title: 'Bulk 3 kg', target: { value: 3, unit: 'kg' } },
   ];
-  assert.deepEqual(engineFrom(goals, 80, TODAY), {
+  assert.deepEqual(core(engineFrom(goals, 80, TODAY)), {
     goal: 'lose_fat',
     pace: 'steady',
     note: 'Stoke will lose fat first.',
@@ -181,7 +190,7 @@ test('losing and gaining goals together: fat loss comes first, and says so', () 
 
 test('a goal below a healthy weight is not planned past it', () => {
   const goals: UserGoal[] = [{ kind: 'weight', title: 'Lose 10 kg', target: { value: -10, unit: 'kg' } }];
-  assert.deepEqual(engineFrom(goals, 52, TODAY, { heightCm: 165 }), {
+  assert.deepEqual(core(engineFrom(goals, 52, TODAY, { heightCm: 165 })), {
     goal: 'lose_fat',
     pace: 'gentle',
     note: "Stoke won't plan below a healthy weight.",
@@ -277,4 +286,35 @@ test('the aim line says how fast in kilos a week, from what the pace delivers', 
   assert.equal(paceRate('lose_fat', 'steady'), 0.5);
   assert.equal(paceRate('build_muscle', 'gentle'), 0.15);
   assert.equal(paceRate('maintain', null), null);
+});
+
+test('a dated goal reports the weekly rate it needs, capped at the safe pace', () => {
+  const lose8: UserGoal[] = [
+    { kind: 'weight', title: 'Lose 8 kg', target: { value: -8, unit: 'kg' }, date: '2027-03-20' },
+  ];
+  assert.equal(engineFrom(lose8, 84, TODAY).perWeek, 0.6);
+  const tooFast: UserGoal[] = [
+    { kind: 'weight', title: 'Lose 30 kg', target: { value: -30, unit: 'kg' }, date: '2027-01-20' },
+  ];
+  assert.equal(engineFrom(tooFast, 110, TODAY).perWeek, 0.75);
+  assert.equal(engineFrom([{ kind: 'weight', title: 'Lose weight' }], 80, TODAY).perWeek, undefined);
+});
+
+test('pace options: what each pace reaches by the goal date, capped at the goal', () => {
+  // 8 kg by 15 March from 20 Dec is 85 days, about 12.1 weeks.
+  assert.deepEqual(paceOptions('lose_fat', 8, '2027-03-15', TODAY), [
+    { pace: 'gentle', rate: 0.25, kg: 3 },
+    { pace: 'steady', rate: 0.5, kg: 6 },
+    { pace: 'aggressive', rate: 0.75, kg: 8 },
+  ]);
+  // No date: just the weekly rate.
+  assert.deepEqual(
+    paceOptions('build_muscle', null, null, TODAY).map((o) => [o.pace, o.rate, o.kg]),
+    [
+      ['gentle', 0.15, null],
+      ['steady', 0.25, null],
+      ['aggressive', 0.4, null],
+    ],
+  );
+  assert.deepEqual(paceOptions('maintain', 8, '2027-03-15', TODAY), []);
 });

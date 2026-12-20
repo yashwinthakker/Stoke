@@ -261,10 +261,19 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.75 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  tile: { flex: 1, gap: 6, padding: 14, borderRadius: radius.card, backgroundColor: colors.surface, minHeight: 104 },
+  // Boxes only where things sit side by side: an outline in chalk rule, no fill.
+  tile: {
+    flex: 1,
+    gap: 6,
+    padding: 14,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: colors.rule,
+    minHeight: 104,
+  },
   tileTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   tileName: { fontSize: 14, color: colors.muted },
-  status: { fontSize: 24, marginTop: 4 },
+  status: { fontSize: 30, lineHeight: 32, marginTop: 4 },
   detail: { fontSize: 13, color: colors.muted },
   row: {
     flexDirection: 'row',
@@ -276,7 +285,8 @@ const styles = StyleSheet.create({
   rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.hairline },
   avg: { fontSize: 12, color: colors.muted, marginRight: 15 },
   section: { fontSize: 22, letterSpacing: -0.3, color: colors.text },
-  panel: { padding: 16, borderRadius: radius.card, backgroundColor: colors.surface },
+  // A list is written on the board: rules above and below, no filled card.
+  panel: { paddingHorizontal: 0, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.rule },
   avgTag: {
     position: 'absolute',
     left: 0,

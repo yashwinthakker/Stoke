@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { ComingSoon } from '@/components/coming-soon';
+import { Icon } from '@/components/icon';
 import { Card, Overline } from '@/components/ui';
 import { useHealth } from '@/lib/health';
 import { useProfile } from '@/lib/profile';
@@ -16,7 +17,7 @@ function timeAgo(iso: string | null): string {
   if (!iso) return 'never';
   const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
   if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return `${mins} min ago`;
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours} h ago`;
   return new Date(iso).toLocaleDateString();
@@ -217,7 +218,7 @@ function GoalCard() {
             <Text style={[words(600), styles.text]}>{goal.label}</Text>
           )}
           <Text style={[words(400), styles.note]}>
-            {targets.kcal.toLocaleString('en-US')} kcal, P {targets.protein} g, C {targets.carbs} g, F {targets.fat} g a
+            {targets.kcal.toLocaleString('en-US')} kcal, P {targets.protein} g, C {targets.carbs} g, F {targets.fat} g a
             day, plus extra on hard days.{' '}
             {profile?.targets_manual
               ? 'You set these by hand.'
@@ -381,7 +382,7 @@ export default function ProfileScreen() {
       <Link href="/exercises" asChild>
         <Pressable style={styles.linkRow} accessibilityRole="button">
           <Text style={[words(600), styles.text]}>Your exercises</Text>
-          <Text style={[words(400), { fontSize: 18, color: colors.muted }]}>›</Text>
+          <Icon name="chevron" size={15} color={colors.muted} strokeWidth={2.4} />
         </Pressable>
       </Link>
       <SourceSwitch />

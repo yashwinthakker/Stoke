@@ -54,7 +54,7 @@ function lastTime(exerciseId: string, sessions: Session[], skipId?: string): str
     if (!sets.length) continue;
     const top = sets.reduce((a, b) => ((b.weight_kg ?? 0) > (a.weight_kg ?? 0) ? b : a));
     const date = new Date(s.started_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    return `Last time (${date}): ${sets.length} × ${top.reps}${top.weight_kg ? `, ${top.weight_kg} kg` : ''}`;
+    return `Last time (${date}): ${sets.length} × ${top.reps}${top.weight_kg ? `, ${top.weight_kg} kg` : ''}`;
   }
   return null;
 }
@@ -134,6 +134,7 @@ export default function WorkoutScreen() {
   const [loading, setLoading] = useState(true);
   const [picking, setPicking] = useState(false);
   const [talking, setTalking] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -390,13 +391,27 @@ export default function WorkoutScreen() {
           <View style={{ flexDirection: 'row', gap: 10, marginTop: blocks.length ? 4 : 12 }}>
             <Pressable
               style={[styles.addButton, !blocks.length && styles.addButtonMain]}
-              onPress={() => setTalking(true)}
+              onPress={() => {
+                setTyping(false);
+                setTalking(true);
+              }}
               accessibilityRole="button"
               accessibilityLabel="Say your sets">
               <Icon name="mic" size={18} color={blocks.length ? colors.fuel : colors.ink} strokeWidth={2.2} />
               <Text style={[words(700), { fontSize: 15, color: blocks.length ? colors.text : colors.ink }]}>
                 Say it
               </Text>
+            </Pressable>
+            <Pressable
+              style={styles.addButton}
+              onPress={() => {
+                setTyping(true);
+                setTalking(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Type your sets">
+              <Icon name="keys" size={18} color={colors.soft} strokeWidth={2.2} />
+              <Text style={[words(700), { fontSize: 15, color: colors.text }]}>Type it</Text>
             </Pressable>
             <Pressable style={styles.addButton} onPress={() => setPicking(true)} accessibilityRole="button">
               <Icon name="plus" size={18} color={colors.soft} strokeWidth={2.2} />
@@ -436,7 +451,13 @@ export default function WorkoutScreen() {
           setPicking(false);
         }}
       />
-      <VoiceWorkout visible={talking} exercises={exercises} onAdd={addSpoken} onClose={() => setTalking(false)} />
+      <VoiceWorkout
+        visible={talking}
+        typing={typing}
+        exercises={exercises}
+        onAdd={addSpoken}
+        onClose={() => setTalking(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

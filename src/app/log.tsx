@@ -1,7 +1,7 @@
 // Log a meal: photo (camera or library), voice (dictation), or text. One tap for usual meals.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -26,6 +26,7 @@ import {
   logFavourite,
   logPhoto,
   logWords,
+  setLogDay,
   mealSlot,
   recentMeals,
   sumItems,
@@ -47,6 +48,12 @@ function Corner({ style }: { style: object }) {
 
 export default function LogScreen() {
   const insets = useSafeAreaInsets();
+  // Opened from an earlier day on Today: meals logged here go to that day.
+  const { day } = useLocalSearchParams<{ day?: string }>();
+  useEffect(() => {
+    setLogDay(day ?? null);
+    return () => setLogDay(null);
+  }, [day]);
   const [mode, setMode] = useState<Mode>('photo');
   const [text, setText] = useState('');
   const [flash, setFlash] = useState(false);
@@ -299,7 +306,7 @@ export default function LogScreen() {
                   accessibilityLabel={`Log ${u.name} again, logged on ${u.days} days`}>
                   <Text style={[words(600), { fontSize: 13, color: colors.text }]}>{u.name}</Text>
                   <Text style={[numbers, { fontSize: 14, color: colors.muted }]}>
-                    {u.kcal} kcal,{' '}
+                    {u.kcal} kcal,{' '}
                     <Text style={[words(500), { fontSize: 12, color: colors.fuel }]}>{u.days}× lately</Text>
                   </Text>
                 </Pressable>
@@ -314,7 +321,7 @@ export default function LogScreen() {
                   accessibilityLabel={`Log ${f.name}`}>
                   <Text style={[words(600), { fontSize: 13, color: colors.text }]}>{f.name}</Text>
                   <Text style={[numbers, { fontSize: 14, color: colors.muted }]}>
-                    {Math.round(sumItems(f.items).kcal)} kcal
+                    {Math.round(sumItems(f.items).kcal)} kcal
                   </Text>
                 </Pressable>
               ))}
@@ -372,7 +379,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(18,20,24,0.8)',
+    backgroundColor: colors.board,
     borderWidth: 1,
     borderColor: colors.line,
     alignItems: 'center',
@@ -382,7 +389,7 @@ const styles = StyleSheet.create({
     height: 36,
     paddingHorizontal: 14,
     borderRadius: 18,
-    backgroundColor: 'rgba(18,20,24,0.8)',
+    backgroundColor: colors.board,
     borderWidth: 1,
     borderColor: colors.line,
     justifyContent: 'center',

@@ -119,10 +119,10 @@ export function focusOf(m: MuscleShape, sex: BodySex = 'male'): { pos: Vec3; dis
   return { pos: p.pos, distance: Math.min(1.6, Math.max(0.95, 0.75 + size * 6)) };
 }
 
-// Load colours (Ember): fresh muscles glow a cool blue, working saffron, loaded ember.
-export const LOAD_COLORS = { fresh: '#8C9EFF', working: '#F7B32B', loaded: '#FF6B2C' };
+// Load colours (Chalkboard status colours): fresh green, working orange, loaded red. Yellow stays the brand's.
+export const LOAD_COLORS = { fresh: '#7FD8A0', working: '#F5C07A', loaded: '#F28B82' };
 /** Anatomy view: every muscle lit the same, so the layout reads on its own. */
-export const ANATOMY_GLOW = '#FF8A55';
+export const ANATOMY_GLOW = '#CFD6CC';
 
 export type LoadState = 'fresh' | 'working' | 'loaded';
 export function loadState(index: number | undefined): LoadState {

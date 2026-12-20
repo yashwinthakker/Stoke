@@ -3,18 +3,29 @@
 //   → Meals and "What should I eat next?" → My numbers (Apple Health against your average).
 // Explanations live one level down, on the metric screens, never here.
 import { Link, router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CoachQuestion } from '@/components/coach-question';
-import { Icon } from '@/components/icon';
-import { FuelGauge } from '@/components/fuel-gauge';
-import { MetricRow, Panel, ScreenFade, SectionHeader, StatusTile } from '@/components/metrics';
+import { Icon, Path, Svg } from '@/components/icon';
+import { ChalkTally } from '@/components/chalk-tally';
+import { MetricRow, Panel, ScreenFade, SectionHeader } from '@/components/metrics';
 import { Bar } from '@/components/ui';
 import { dayLabel, fmt } from '@/data/sample-day';
 import { getBrief, type MorningPlan } from '@/lib/briefs';
 import { DEMO, demoHistory, demoLatest, demoMeals } from '@/lib/demo';
+import { addDays } from '@/lib/progress';
 import { useDataSource } from '@/lib/source';
 import { useHealth } from '@/lib/health';
 import { clock, loggingStreak, mealsForDay, sumItems, type Meal } from '@/lib/meals';
@@ -29,10 +40,11 @@ import {
   type MetricKey,
 } from '@/lib/metrics';
 import { useProfile } from '@/lib/profile';
-import { activeFromStrain, todaysTargets, usualBefore } from '@/lib/targets';
+import { balanceOf, onPace, type Balance } from '@/lib/energy';
+import { activeFromStrain, bmr, todaysTargets, usualBefore } from '@/lib/targets';
 import { useHabitRefresh } from '@/lib/use-habits';
 import { localToday, useWhoop } from '@/lib/whoop';
-import { colors, label, numbers, overline, radius, space, words } from '@/theme/tokens';
+import { colors, numbers, overline, radius, screenTitle, space, words } from '@/theme/tokens';
 
 const NUMBER_ROWS: MetricKey[] = ['hrv', 'rhr', 'steps', 'burn'];
 
@@ -44,7 +56,7 @@ function MacroLine({ name, value, target, color }: { name: string; value: number
       <Text style={[words(500), { fontSize: 13, color: colors.muted }]}>{name}</Text>
       <Text style={[numbers, { fontSize: 17, color: colors.text }]} numberOfLines={1}>
         {Math.round(value)}
-        <Text style={[words(500), { fontSize: 12, color: colors.muted }]}> / {target} g</Text>
+        <Text style={[words(500), { fontSize: 12, color: colors.muted }]}> / {target} g</Text>
       </Text>
       <Bar value={value / Math.max(1, target)} color={color} height={5} />
     </View>
@@ -70,7 +82,7 @@ function MealRow({ meal, last, hideKcal }: { meal: Meal; last: boolean; hideKcal
       onPress={() => router.push({ pathname: '/meal/[id]', params: { id: meal.id } })}
       style={({ pressed }) => [styles.meal, !last && styles.mealDivider, pressed && { opacity: 0.7 }]}
       accessibilityRole="button"
-      accessibilityLabel={`${meal.title ?? 'Meal'}, ${Math.round(t.kcal)} kcal. Open to edit.`}>
+      accessibilityLabel={`${meal.title ?? 'Meal'}, ${Math.round(t.kcal)} kcal. Open to edit.`}>
       <Text style={[numbers, styles.mealTime]}>{clock(meal.eaten_at)}</Text>
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={[words(500), styles.mealName]} numberOfLines={1}>
@@ -161,6 +173,140 @@ function ConnectWhoopCard() {
   );
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const weekday = (iso: string) => WEEKDAYS[new Date(`${iso}T12:00:00`).getDay()];
+
+/**
+ * Burned against eaten, written as ruled rows. During the day a deficit "so far" mostly means
+ * "hasn't eaten yet", so until 8pm the last row is On pace: where the day ends if they eat their
+ * target. Colour (green when it matches the goal) only once the day is done. Hidden without a burn.
+ */
+function EnergyRows({
+  eaten,
+  burned,
+  target,
+  restingPerDay,
+  done,
+  yesterday,
+  goal,
+}: {
+  eaten: number;
+  burned: number | null;
+  target: number;
+  restingPerDay: number;
+  /** The day is over (an earlier day, or after 8pm): show the real balance. */
+  done: boolean;
+  yesterday: { kcal: number; kcalBurned: number | null; logged: boolean } | null;
+  goal: string | null;
+}) {
+  const now = new Date();
+  const dayLeft = (24 - now.getHours() - now.getMinutes() / 60) / 24;
+  const balance = done ? balanceOf(eaten, burned) : onPace({ burnedSoFar: burned, restingPerDay, dayLeft, target });
+  const before = yesterday?.logged ? balanceOf(yesterday.kcal, yesterday.kcalBurned) : null;
+  if (!burned) return null;
+  const matches = (b: Balance) =>
+    (goal === 'lose_fat' && b.word === 'deficit') || (goal === 'build_muscle' && b.word === 'surplus');
+  const word = (b: Balance | null) =>
+    !b ? 'Balance' : b.word === 'even' ? 'Balance' : b.word === 'deficit' ? 'Deficit' : 'Surplus';
+  const rows: [string, string, string][] = [
+    [done ? 'Burned' : 'Burned so far', fmt(burned), colors.text],
+    [done ? 'Eaten' : 'Eaten so far', fmt(eaten), colors.text],
+    done
+      ? [word(balance), balance ? fmt(balance.kcal) : '–', balance && matches(balance) ? colors.good : colors.text]
+      : [
+          `On pace: ${balance ? (balance.word === 'even' ? 'about even' : `about ${fmt(balance.kcal)} ${balance.word}`) : '–'}`,
+          '',
+          colors.text,
+        ],
+  ];
+  return (
+    <Pressable
+      onPress={() => router.push('/metric/burn')}
+      accessibilityRole="button"
+      accessibilityLabel={rows.map((r) => `${r[0]} ${r[1]}`).join(', ')}>
+      {rows.map(([name, value, color]) => (
+        <View key={name} style={styles.rule}>
+          <Text style={[words(500), styles.ruleLabel]}>{name}</Text>
+          {value ? <Text style={[numbers, styles.ruleValue, { color }]}>{value}</Text> : null}
+        </View>
+      ))}
+      {before ? (
+        <View style={styles.rule}>
+          <Text style={[words(500), styles.ruleLabel]}>Yesterday</Text>
+          <Text style={[words(500), styles.ruleLabel]}>
+            {before.word === 'even' ? 'about even' : `${fmt(before.kcal)} kcal ${before.word}`}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** One ruled row on the board: a label (and detail) on the left, a value on the right, a chevron when it opens. */
+function RuledRow({
+  label: name,
+  detail,
+  value,
+  unit,
+  valueColor = colors.text,
+  href,
+  chevron = !!href,
+}: {
+  label: string;
+  detail?: string;
+  value?: string;
+  unit?: string;
+  valueColor?: string;
+  href?: string;
+  chevron?: boolean;
+}) {
+  const body = (
+    <View style={styles.rule}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[words(500), styles.ruleLabel, { color: colors.text }]}>{name}</Text>
+        {detail ? <Text style={[words(400), styles.small]}>{detail}</Text> : null}
+      </View>
+      {value ? (
+        <Text style={[numbers, styles.ruleValue, { color: valueColor }]}>
+          {value}
+          {unit ? <Text style={[words(500), { fontSize: 14, color: colors.muted }]}>{unit}</Text> : null}
+        </Text>
+      ) : null}
+      {chevron ? <Icon name="chevron" size={15} color={colors.yellow} strokeWidth={2.4} /> : null}
+    </View>
+  );
+  return href ? (
+    <Pressable
+      onPress={() => router.push(href as never)}
+      style={({ pressed }) => pressed && { opacity: 0.8 }}
+      accessibilityRole="button">
+      {body}
+    </Pressable>
+  ) : (
+    body
+  );
+}
+
+/** The streak as a number and a small chalk tally, no pill. */
+function StreakMark({ n }: { n: number }) {
+  return (
+    <Link href="/progress" asChild>
+      <Pressable style={styles.streak} accessibilityLabel={`${n}-day logging streak`} hitSlop={8}>
+        <Svg width={16} height={14} viewBox="0 0 64 56">
+          <Path
+            d="M10 6v44M22 6v44M34 6v44M46 6v44M2 40L56 14"
+            stroke={colors.yellow}
+            strokeWidth={6}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </Svg>
+        <Text style={[numbers, { fontSize: 22, color: colors.yellow }]}>{n}</Text>
+      </Pressable>
+    </Link>
+  );
+}
+
 /** Apple Health connected two days ago but nothing has arrived: read access was probably turned off. */
 function HealthQuietCard() {
   return (
@@ -174,7 +320,9 @@ function HealthQuietCard() {
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Stoke can&apos;t see Health data</Text>
-        <Text style={[words(400), styles.small]}>In Health: your photo › Apps › Stoke › Turn On All</Text>
+        <Text style={[words(400), styles.small]}>
+          In Health, tap your photo, then Apps, then Stoke, then Turn On All.
+        </Text>
       </View>
     </Pressable>
   );
@@ -200,10 +348,21 @@ function GoalsCard() {
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
   const [openedAt] = useState(() => Date.now());
-  const { targets: base, loading: profileLoading, profile } = useProfile();
+  const { targets: base, loading: profileLoading, profile, body } = useProfile();
   useHabitRefresh();
   const hideKcal = !!profile?.hide_numbers;
-  const today = localToday();
+  const realToday = localToday();
+  // The day on screen, as days back from today, so the app stays on the real today overnight.
+  const [back, setBack] = useState(0);
+  const today = addDays(realToday, -back);
+  const isToday = back === 0;
+  const [tick, setTick] = useState(0);
+  // Coming back to the app (say the next morning) redraws it for the new day.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && setTick((t) => t + 1));
+    return () => sub.remove();
+  }, []);
+  const [refreshing, setRefreshing] = useState(false);
   const [meals, setMeals] = useState<Meal[] | null>(null);
   const [streak, setStreak] = useState(0);
   const [plan, setPlan] = useState<MorningPlan | null>(null);
@@ -238,7 +397,7 @@ export default function TodayScreen() {
         .then((h) => active && setHistory(h))
         .catch(() => {});
       // The morning plan is written once a day (from 4am) and reused after that.
-      if (new Date().getHours() >= 4) {
+      if (isToday && new Date().getHours() >= 4) {
         getBrief('morning_plan')
           .then((p) => active && setPlan(p.day === today ? p : null))
           .catch(() => {});
@@ -247,9 +406,9 @@ export default function TodayScreen() {
         active = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [today, baseKey]),
+    }, [today, baseKey, tick]),
   );
-  const { status, latest: realLatest, loading } = useWhoop();
+  const { status, latest: realLatest, loading, sync: syncWhoop } = useWhoop();
   const apple = useHealth();
   const latest = DEMO ? demoLatest(today) : realLatest;
   const source = useDataSource();
@@ -269,9 +428,21 @@ export default function TodayScreen() {
   const left = target ? Math.max(0, target.kcal - eaten.kcal) : 0;
   // The coach's questions wait until the first meal is logged, or until the day after setup.
   const onboardedDay = profile?.onboarded_at ? new Date(profile.onboarded_at).toLocaleDateString('en-CA') : today;
-  const started = (meals?.length ?? 0) > 0 || (profile?.habits?.days_logged ?? 0) > 0 || onboardedDay < today;
+  // Back as far as setup, no further.
+  const canGoBack = DEMO ? back < 7 : today > onboardedDay;
+  const restingPerDay = body ? Math.round(bmr(body)) : 1600;
+  const started =
+    isToday && ((meals?.length ?? 0) > 0 || (profile?.habits?.days_logged ?? 0) > 0 || onboardedDay < today);
+  /** Pull down: fetch the newest from WHOOP or Apple Health, then reload the day. */
+  const refresh = async () => {
+    setRefreshing(true);
+    await (source === 'whoop' ? syncWhoop() : apple.sync()).catch(() => {});
+    setTick((t) => t + 1);
+    setRefreshing(false);
+  };
 
   const todayRow = history.find((d) => d.day === today) ?? null;
+  const yesterdayRow = history.find((d) => d.day === addDays(today, -1)) ?? null;
   const lastWeek = history.filter((d) => d.day >= rangeStart(today, 7));
   const readiness = healthToday?.recovery_pct ?? null;
   const hrvDays = lastWeek.filter((d) => d.hrv != null).length;
@@ -279,11 +450,7 @@ export default function TodayScreen() {
   const active = todayRow?.active ?? null;
 
   const tiles: Tile[] = [];
-  const tileWidth = (t: Tile, i: number) => {
-    if (t.key === 'training') return '100%';
-    const rest = tiles.filter((x) => x.key !== 'training');
-    return rest.length % 2 === 1 && i === tiles.length - 1 ? '100%' : '48.6%';
-  };
+
   if (target && healthOn) {
     tiles.push({
       key: 'training',
@@ -300,9 +467,11 @@ export default function TodayScreen() {
               : `Strain ${Number(healthToday.strain).toFixed(1)}`
             : 'Syncing WHOOP'
           : target.bonus > 0
-            ? 'Extra kcal today'
+            ? isToday
+              ? 'Extra kcal today'
+              : 'Extra kcal that day'
             : active != null
-              ? `${fmt(active)} kcal active`
+              ? `${fmt(active)} kcal active`
               : 'No training yet',
       href: '/metric/load',
     });
@@ -366,23 +535,44 @@ export default function TodayScreen() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenFade />
-      <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + 8 }]}>
-        {/* Header */}
+      <ScrollView
+        contentContainerStyle={[styles.page, { paddingTop: insets.top + 8 }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.ember} />}>
+        {/* Header: the day, with arrows either side */}
         <View style={styles.header}>
           <View style={{ gap: 2 }}>
-            <Text style={overline}>{dayLabel(today)}</Text>
-            <Text style={[words(700), styles.title]} accessibilityRole="header">
-              Today
+            <View style={styles.dayRow}>
+              <Pressable
+                onPress={() => canGoBack && setBack((n) => n + 1)}
+                disabled={!canGoBack}
+                hitSlop={12}
+                style={!canGoBack && { opacity: 0.3 }}
+                accessibilityRole="button"
+                accessibilityLabel="Previous day">
+                <Icon name="back" size={14} color={colors.muted} strokeWidth={2.4} />
+              </Pressable>
+              <Text style={overline}>{dayLabel(today)}</Text>
+              <Pressable
+                onPress={() => !isToday && setBack((n) => n - 1)}
+                disabled={isToday}
+                hitSlop={12}
+                style={isToday && { opacity: 0.3 }}
+                accessibilityRole="button"
+                accessibilityLabel="Next day">
+                <Icon name="chevron" size={14} color={colors.muted} strokeWidth={2.4} />
+              </Pressable>
+            </View>
+            <Text style={screenTitle} accessibilityRole="header">
+              {isToday ? 'Today' : today === addDays(realToday, -1) ? 'Yesterday' : weekday(today)}
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            {streak > 0 ? (
-              <Link href="/progress" asChild>
-                <Pressable style={styles.streak} accessibilityLabel={`${streak}-day logging streak`}>
-                  <Icon name="flame" size={14} color={colors.streak} />
-                  <Text style={[numbers, { fontSize: 17, color: colors.streak }]}>{streak}</Text>
-                </Pressable>
-              </Link>
+          <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+            {!isToday ? (
+              <Pressable onPress={() => setBack(0)} hitSlop={8} accessibilityRole="button">
+                <Text style={[words(600), { fontSize: 15, color: colors.yellow }]}>Today</Text>
+              </Pressable>
+            ) : streak > 0 ? (
+              <StreakMark n={streak} />
             ) : null}
             <Link href="/profile" asChild>
               <Pressable style={styles.iconButton} accessibilityLabel="Profile and settings">
@@ -392,19 +582,24 @@ export default function TodayScreen() {
           </View>
         </View>
 
-        {/* Fuel hero */}
+        {/* The one framed thing: the chalk tally */}
         {target ? (
           <View style={styles.hero}>
             <Pressable
               onPress={() => router.push('/metric/fuel')}
               style={({ pressed }) => pressed && { opacity: 0.8 }}
-              accessibilityRole="button"
-              accessibilityLabel={
-                hideKcal
-                  ? `Fuel: ${Math.round((left / target.kcal) * 100)}% left`
-                  : `Fuel: ${fmt(left)} kcal left of ${fmt(target.kcal)}`
-              }>
-              <FuelGauge left={left} target={target.kcal} hideNumbers={hideKcal} />
+              accessibilityRole="button">
+              {isToday ? (
+                <ChalkTally left={left} target={target.kcal} hideNumbers={hideKcal} />
+              ) : (
+                <ChalkTally
+                  left={left}
+                  target={target.kcal}
+                  hideNumbers={hideKcal}
+                  value={hideKcal ? undefined : fmt(eaten.kcal)}
+                  caption={hideKcal ? undefined : `eaten of ${fmt(target.kcal)}`}
+                />
+              )}
             </Pressable>
             <Pressable
               onPress={() => router.push('/metric/protein')}
@@ -427,87 +622,105 @@ export default function TodayScreen() {
           </Link>
         ) : null}
 
-        {target ? (
-          <Link href={{ pathname: '/coach', params: { ask: 'next' } }} asChild>
-            <Pressable style={styles.next} accessibilityRole="button">
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[words(600), { fontSize: 15, color: colors.text }]}>What should I eat next?</Text>
-                <Text style={[words(400), styles.small]}>
-                  {target && !hideKcal ? `A meal that fits your ${fmt(left)} kcal left` : 'A meal that fits your day'}
-                </Text>
-              </View>
-              <Icon name="chevron" size={16} color={colors.muted} strokeWidth={2.4} />
-            </Pressable>
-          </Link>
-        ) : null}
-
-        {/* Tiles: two a row; an odd last tile takes the full width */}
-        {tiles.length ? (
-          <View style={styles.tiles}>
-            {tiles.map((t, i) => (
-              // Training first and full width; the rest side by side (a lone last one full width).
-              <View key={t.key} style={{ width: tileWidth(t, i) }}>
-                <StatusTile
-                  title={t.title}
-                  status={t.status}
-                  unit={t.unit}
-                  statusColor={t.statusColor}
-                  detail={t.detail}
-                  href={t.href}
-                />
-              </View>
+        {/* Everything else: one ruled list on the board */}
+        <View style={styles.list}>
+          {target && healthOn ? (
+            <EnergyRows
+              eaten={eaten.kcal}
+              burned={healthToday?.kcal_burned ?? todayRow?.kcalBurned ?? null}
+              target={target.kcal}
+              restingPerDay={restingPerDay}
+              done={!isToday || hour >= 20}
+              yesterday={isToday ? yesterdayRow : null}
+              goal={profile?.goal ?? null}
+            />
+          ) : null}
+          {tiles
+            .filter((t) => t.key === 'training')
+            .map((t) => (
+              <RuledRow
+                key={t.key}
+                label={t.title}
+                detail={t.detail}
+                value={t.status}
+                unit={t.unit}
+                valueColor={t.statusColor}
+                href={t.href}
+              />
             ))}
-          </View>
+          {tiles.some((t) => t.key !== 'training') ? (
+            <View style={[styles.rule, { paddingVertical: 0, alignItems: 'stretch' }]}>
+              {tiles
+                .filter((t) => t.key !== 'training')
+                .map((t, i) => (
+                  <Pressable
+                    key={t.key}
+                    onPress={() => router.push(t.href as never)}
+                    style={[styles.half, i > 0 && styles.halfDivided]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t.title}: ${t.status}. ${t.detail}`}>
+                    <Text style={[words(500), styles.ruleLabel]}>{t.title}</Text>
+                    <Text style={[numbers, styles.ruleValue, { color: t.statusColor }]}>{t.status}</Text>
+                    <Text style={[words(400), styles.small]}>{t.detail}</Text>
+                  </Pressable>
+                ))}
+            </View>
+          ) : null}
+          {target && isToday ? (
+            <RuledRow
+              label="What should I eat next?"
+              detail={!hideKcal ? `A meal that fits your ${fmt(left)} kcal left` : 'A meal that fits your day'}
+              href="/coach?ask=next"
+            />
+          ) : null}
+          {plan && isToday ? <RuledRow label="Today's plan" detail={plan.headline} href="/coach" /> : null}
+          {isToday && hour >= 17 && (meals?.length ?? 0) > 0 ? (
+            <RuledRow label="Review your day" href="/review" />
+          ) : null}
+        </View>
+
+        {isToday && !DEMO && source === 'whoop' && !loading && !whoopConnected ? <ConnectWhoopCard /> : null}
+        {isToday && !DEMO && source === 'apple' && apple.available && !apple.connected ? <ConnectHealthCard /> : null}
+        {isToday && !DEMO && source === 'apple' && apple.connected && !health && connectedFor > 48 ? (
+          <HealthQuietCard />
         ) : null}
+        {isToday && profile?.onboarded_at && !profile.goal_text && !(profile.goals ?? []).length ? <GoalsCard /> : null}
 
-        {!DEMO && source === 'whoop' && !loading && !whoopConnected ? <ConnectWhoopCard /> : null}
-        {!DEMO && source === 'apple' && apple.available && !apple.connected ? <ConnectHealthCard /> : null}
-        {!DEMO && source === 'apple' && apple.connected && !health && connectedFor > 48 ? <HealthQuietCard /> : null}
-        {profile?.onboarded_at && !profile.goal_text && !(profile.goals ?? []).length ? <GoalsCard /> : null}
-
-        <CoachQuestion started={started} compact />
-
-        {plan ? (
-          <Link href="/coach" asChild>
-            <Pressable
-              style={styles.planCard}
-              accessibilityRole="button"
-              accessibilityLabel={`Today's plan. ${plan.headline}`}>
-              <View style={styles.rowBetween}>
-                <Text style={label}>Today&apos;s plan</Text>
-                <Icon name="chevron" size={14} color={colors.muted} strokeWidth={2.4} />
-              </View>
-              <Text style={[words(400), { fontSize: 15, lineHeight: 21, color: colors.soft }]}>{plan.headline}</Text>
-            </Pressable>
-          </Link>
-        ) : null}
-
-        {hour >= 17 && (meals?.length ?? 0) > 0 ? (
-          <Link href="/review" asChild>
-            <Pressable style={styles.review} accessibilityRole="button">
-              <Icon name="moon" size={18} color={colors.sleep} />
-              <Text style={[words(600), { flex: 1, fontSize: 15, color: colors.text }]}>Review your day</Text>
-              <Icon name="chevron" size={16} color={colors.soft} strokeWidth={2.4} />
-            </Pressable>
-          </Link>
-        ) : null}
+        {isToday ? <CoachQuestion started={started} compact /> : null}
 
         {/* Meals */}
         <SectionHeader title="Meals" />
-        <Panel style={{ paddingVertical: 4 }}>
+        <Panel>
           {meals === null ? (
             <Text style={[words(400), styles.small, { paddingVertical: 14 }]}>Loading…</Text>
           ) : meals.length === 0 ? (
-            <Text style={[words(400), styles.small, { paddingVertical: 14 }]}>
-              No meals yet. Tap + to snap, say or type one.
-            </Text>
+            isToday ? (
+              <Text style={[words(400), styles.small, { paddingVertical: 14 }]}>Tap + to log a meal.</Text>
+            ) : (
+              <Pressable
+                onPress={() => router.push({ pathname: '/log', params: { day: today } })}
+                style={{ paddingVertical: 14 }}
+                accessibilityRole="button">
+                <Text style={[words(400), styles.small]}>
+                  Nothing logged. <Text style={{ color: colors.yellow }}>Add to {weekday(today)}</Text>
+                </Text>
+              </Pressable>
+            )
           ) : (
             meals.map((m, i) => <MealRow key={m.id} meal={m} last={i === meals.length - 1} hideKcal={hideKcal} />)
           )}
         </Panel>
+        {!isToday && (meals?.length ?? 0) > 0 ? (
+          <Pressable
+            onPress={() => router.push({ pathname: '/log', params: { day: today } })}
+            hitSlop={8}
+            accessibilityRole="button">
+            <Text style={[words(600), { fontSize: 15, color: colors.yellow }]}>Add to {weekday(today)}</Text>
+          </Pressable>
+        ) : null}
 
         {/* My numbers */}
-        {rows.length ? (
+        {rows.length && isToday ? (
           <>
             <SectionHeader title="My numbers" />
             <Panel style={{ paddingVertical: 2 }}>
@@ -533,18 +746,36 @@ export default function TodayScreen() {
 }
 
 const styles = StyleSheet.create({
+  dayRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  list: { borderTopWidth: 1, borderTopColor: colors.rule },
+  rule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 52,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.rule,
+  },
+  ruleLabel: { fontSize: 15, color: colors.chalkSoft, flexShrink: 1 },
+  ruleValue: { fontSize: 26, lineHeight: 28, color: colors.text },
+  half: { flex: 1, gap: 2, paddingVertical: 12 },
+  halfDivided: { borderLeftWidth: 1, borderLeftColor: colors.rule, paddingLeft: 14 },
+  energy: { borderTopWidth: 1, borderTopColor: colors.rule },
+  energyRule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.rule,
+  },
+  energyLabel: { fontSize: 15, color: colors.chalkSoft },
+  energyValue: { fontSize: 26, color: colors.text },
   page: { paddingHorizontal: space.xl, paddingBottom: 112, gap: 12 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
   title: { fontSize: 28, letterSpacing: -0.5, color: colors.text },
-  streak: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    backgroundColor: colors.streakDeep,
-  },
+  streak: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 44 },
   iconButton: {
     width: 44,
     height: 44,
@@ -553,15 +784,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hero: {
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: 18,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    borderRadius: 24,
-    backgroundColor: colors.surface,
-  },
+  hero: { gap: 16 },
   macros: { flexDirection: 'row', gap: 12, alignSelf: 'stretch' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -590,15 +813,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fuel,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  next: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 60,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: radius.card,
-    backgroundColor: colors.fuelDeep,
   },
   meal: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   mealDivider: { borderBottomWidth: 1, borderBottomColor: colors.hairline },

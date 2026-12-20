@@ -33,30 +33,27 @@ including full makeovers. Never water a recommendation down to keep the fix smal
 - The list of files changed.
 - `src/theme/tokens.ts`, the design system (below is a summary).
 
-## Stoke's design system: Ember (what "on brand" means)
+## Stoke's design system: Chalkboard (what "on brand" means)
 
-- **Warm charcoal, not black or slate.** Ground `#1F1C1A`, top of number screens
-  `#252120`. Cards surface `#2A2623`; raised tiles, chips and tracks `#3B3531`; hairlines
-  `#36302C`. Text `#F3EEE7`; soft `#C9C0B6`; muted `#A39B92`; placeholder `#7A7169`.
-- **One brand accent: ember `#FF6B2C`** (brand, calories, the fuel gauge, primary
-  buttons); `#FF8A55` for ember text on dark; tinted cards `#3A2418`. Food colours,
-  one per macro and only on that macro: protein `#8BD17C`, carbs `#F7B32B`, fat
-  `#C287E8`. Sleep `#8C9EFF`; training load `#FF8A55`.
-- **Status colours** (good / middling / low) are only `#6ED39A`, `#F7B32B`, `#FF6B5B`.
-  WHOOP users see WHOOP's own Recovery % in these bands (67 / 34) and Strain — that is
-  WHOOP's data shown as WHOOP shows it, so it is correct. Apple Health users see
-  Stoke's own Readiness words.
-- **Type:** words in SF Pro (Inter on web previews; treat Inter as SF Pro). Numbers in
-  Archivo Expanded ExtraBold with tabular digits. **No capitals anywhere** except
-  proper names: overlines, titles, labels, tiles, rows, toggles and nav are sentence case.
-  No middle dots (·) as separators.
-- **Shape:** card radius 20, tile 14, button 16, chips fully round. Spacing 4 / 8 / 12 /
-  16 / 20 / 24; screen side margins 20.
-- **The bold element** on Today is the fuel gauge (E to F arc, saffron to ember); the 3D
-  body on Train glows (translucent body, muscles lit blue fresh / saffron working /
-  ember loaded). Everything else stays quiet.
-- **Own identity:** WHOOP's "one glance, then go one screen deeper", but no three-ring
-  row, no "My Day", no floating "Ask … anything" bar.
+The full rules are in the "Stoke brand guidelines: Chalkboard" doc
+(https://claude.ai/artifact/F9eaT7HWFMR3cJFAuLypXk) and in `src/theme/tokens.ts`. In short:
+
+- **Chalk on a dark green board.** board `#1D2A25`, boardHigh `#22322B`, frame `#2A3A33`,
+  rule `#33443C`, dash `#5E7066`; chalk `#EEF1E7`, chalkSoft `#CFD6CC`, chalkDim `#A9B5AA`,
+  chalkFaint `#7E8C82`.
+- **One brand colour: chalk yellow `#F2E16B`** (fuel, primary buttons, selected chips; text on it
+  is board). Data colours, one per measure: protein `#9BE3A8`, carbs `#F5C07A`, fat `#E3B0F2`,
+  sleep `#9CCBF0`, training load `#F7A8C4`. Status: good `#7FD8A0`, middling `#F5C07A`, low `#F28B82`.
+- **Type:** numbers and screen titles in Big Shoulders Display (800, hero 900); words in SF Pro
+  (Inter only in the web preview). Sentence case everywhere; no middle dots; no all caps.
+- **Layout:** ruled rows (1 pt rule lines), not stacked filled cards; ONE dashed chalk frame per
+  screen around its main thing (Today's tally, the targets, the 3D body); outlined tiles only where
+  things sit side by side. Corners: frames and tiles 10, buttons 12, sheets 20, chips round.
+- **The memorable element** is Today's chalk tally (kcal to go in yellow + two hand-drawn gates of
+  five, one stroke per 10% eaten). No gauges, rings or gradients anywhere.
+- **3D body and muscle map** use the status colours (fresh good, working middling, loaded low), never
+  the brand yellow; matte chalk shading, no glassy glow. The + is a flat yellow button on every tab.
+- **Not Claude's look:** no warm charcoal with orange, no cream with terracotta, no clay accent.
 
 ## Check 1: does it look AI-made? (the owner's top concern)
 

@@ -51,9 +51,9 @@ export type SceneControl = {
 
 export type BodyView = 'load' | 'anatomy';
 
-const RIM = '#B9C4FF';
-const FILL = '#6C78C9';
-const EMBER = '#FF6B2C';
+const RIM = '#DDE6DA'; // a quiet chalk edge
+const FILL = '#5E7066';
+const EMBER = '#F2E16B'; // the floor ring, in chalk yellow
 // How strongly each state lights its muscles: fresh stays faint so loaded ones stand out.
 const STRENGTH: Record<LoadState | 'anatomy', number> = { fresh: 0.3, working: 0.75, loaded: 1, anatomy: 0.55 };
 const PULSE_SECONDS = 0.7;
@@ -181,9 +181,14 @@ function skinMaterial(parts: ReturnType<typeof bodyParts>): ShaderMaterial {
       varying vec3 vView;
       varying vec2 vUv;
       float pieceAt(vec2 at) { return floor(texture2D(maskTex, at).r * 255.0 + 0.5); }
+      // Fine screen-space grain, so the body reads as chalk on the board rather than glass.
+      float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
-        float edge = pow(1.0 - max(dot(normalize(vNormal), normalize(vView)), 0.0), 2.2);
-        vec3 skin = mix(fill * 0.08, rim, edge);
+        vec3 n = normalize(vNormal);
+        float edge = pow(1.0 - max(dot(n, normalize(vView)), 0.0), 2.6);
+        // Matte: soft light from above and in front, a quiet chalk edge, no shine.
+        float lit = 0.3 + 0.7 * max(dot(n, normalize(vec3(-0.35, 0.65, 0.7))), 0.0);
+        vec3 skin = fill * (0.18 + 0.32 * lit) + rim * edge * 0.35;
         float id = pieceAt(vUv);
         float k = 0.0;
         vec3 tone = vec3(0.0);
@@ -197,8 +202,9 @@ function skinMaterial(parts: ReturnType<typeof bodyParts>): ShaderMaterial {
                         pieceAt(vUv + vec2(0.0, o)) != id || pieceAt(vUv - vec2(0.0, o)) != id) ? 0.3 : 1.0;
           k = p.a * (0.35 + 0.65 * glow) * seam;
         }
-        vec3 colour = skin * (1.0 - 0.5 * k) + tone * k * (0.95 + 0.6 * edge);
-        gl_FragColor = vec4(colour, min(1.0, 0.4 + 0.55 * edge + 0.5 * k));
+        vec3 colour = skin * (1.0 - 0.6 * k) + tone * k * (0.55 + 0.45 * lit);
+        colour *= 0.93 + 0.07 * grain(floor(gl_FragCoord.xy / 2.0));
+        gl_FragColor = vec4(colour, min(1.0, 0.55 + 0.3 * edge + 0.45 * k));
         #include <colorspace_fragment>
       }`,
     transparent: true,

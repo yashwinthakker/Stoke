@@ -87,7 +87,13 @@ export function cleanGoals(raw: unknown, today: string): UserGoal[] {
   return out;
 }
 
-export type Engine = { goal: EngineGoal; pace: EnginePace | null; note: string | null };
+export type Engine = {
+  goal: EngineGoal;
+  pace: EnginePace | null;
+  note: string | null;
+  /** For a dated weight goal: kilos a week it needs, never past the safe pace. */
+  perWeek?: number;
+};
 
 /** Signed kg for a weight goal: its target, or a direction read from the words when no number was said. */
 function weightDirection(g: UserGoal): { kg: number | null; up: boolean } {
@@ -129,7 +135,7 @@ export function engineFrom(
     if (need > rates.aggressive + 1e-9) {
       note = `About ${roundHalf(rates.aggressive * weeks)} kg by ${dayWords(main.date!)} at a ${up ? 'lean' : 'safe'} pace.`;
     }
-    return { goal, pace, note };
+    return { goal, pace, note, perWeek: Math.round(Math.min(need, rates.aggressive) * 20) / 20 };
   }
   if (goals.some((g) => g.kind === 'performance')) return { goal: 'performance', pace: null, note: null };
   if (goals.some((g) => g.kind === 'body' && LEAN.test(g.title)))
@@ -215,4 +221,17 @@ export function legacyGoals(
 /** Kilos a week the plan aims for at this pace (null when weight isn't meant to change). */
 export function paceRate(goal: EngineGoal, pace: EnginePace | null): number | null {
   return (goal === 'lose_fat' || goal === 'build_muscle') && pace ? RATE[goal][pace] : null;
+}
+
+export type PaceOption = { pace: EnginePace; rate: number; kg: number | null };
+
+/** The three paces for a fat-loss or build goal, with what each reaches by the goal's date (never past the goal). */
+export function paceOptions(goal: EngineGoal, kgGoal: number | null, date: string | null, today: string): PaceOption[] {
+  if (goal !== 'lose_fat' && goal !== 'build_muscle') return [];
+  const weeks = date ? daysBetween(today, date) / 7 : 0;
+  return ORDER.map((pace) => {
+    const rate = RATE[goal][pace];
+    const kg = kgGoal != null && weeks > 0 ? Math.min(Math.abs(kgGoal), Math.round(rate * weeks)) : null;
+    return { pace, rate, kg };
+  });
 }

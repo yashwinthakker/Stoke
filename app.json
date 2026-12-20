@@ -22,7 +22,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1D2A25",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -39,9 +39,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#1F1C1A",
+          "backgroundColor": "#1D2A25",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 96
         }
       ],
       "expo-sqlite",
@@ -73,7 +73,7 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "backgroundColor": "#08090B",
+    "backgroundColor": "#1D2A25",
     "extra": {
       "router": {
         "asyncRoutes": {

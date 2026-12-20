@@ -31,8 +31,8 @@ const MONTHS = [
 function cellStyle(s: DaySummary | undefined) {
   if (!s?.logged || s.score == null) return { bg: 'transparent', fg: colors.muted, border: colors.hairline };
   if (s.score >= 80) return { bg: colors.fuel, fg: colors.ink, border: 'transparent' };
-  if (s.score >= 65) return { bg: '#1F6B4C', fg: colors.text, border: 'transparent' };
-  return { bg: '#4A3816', fg: colors.carbs, border: 'transparent' };
+  if (s.score >= 65) return { bg: colors.good, fg: colors.ink, border: 'transparent' };
+  return { bg: 'transparent', fg: colors.carbs, border: colors.carbs };
 }
 
 const scoreColor = (n: number) => (n >= 80 ? colors.fuel : n >= 65 ? '#2E9E6E' : colors.carbs);
@@ -148,7 +148,7 @@ export default function HistoryScreen() {
           <View style={{ flexDirection: 'row', gap: 14, paddingTop: 2 }}>
             {[
               [colors.fuel, 'Score 80+'],
-              ['#2E9E6E', '65–79'],
+              [colors.good, '65–79'],
               [colors.carbs, 'Under 65'],
             ].map(([c, l]) => (
               <Text key={l} style={[words(400), { fontSize: 11, color: colors.muted }]}>
@@ -198,7 +198,7 @@ export default function HistoryScreen() {
               <View style={styles.tile}>
                 <Text style={[words(400), styles.tileLabel]}>Protein</Text>
                 <Text style={[numbers, styles.tileValue, { color: colors.protein }]}>
-                  {Math.round(sel?.protein ?? 0)} g
+                  {Math.round(sel?.protein ?? 0)} g
                 </Text>
               </View>
               <View style={styles.tile}>
@@ -215,7 +215,7 @@ export default function HistoryScreen() {
                 onPress={() => router.push({ pathname: '/share', params: { day: selected } })}
                 accessibilityRole="button"
                 style={{ alignSelf: 'flex-start', paddingVertical: 4 }}>
-                <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Share this day ›</Text>
+                <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Share this day</Text>
               </Pressable>
             ) : null}
           </View>

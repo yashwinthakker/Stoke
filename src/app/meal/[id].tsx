@@ -34,6 +34,7 @@ import {
   type FoodDraft,
   type Meal,
 } from '@/lib/meals';
+import { scaleToGrams } from '@/lib/food-scale';
 import { colors, numbers, words } from '@/theme/tokens';
 
 /** An item on screen: the saved food plus a portion multiplier from the − / + buttons. */
@@ -84,7 +85,7 @@ function FoodCard({ row, onStep, onEdit }: { row: Row; onStep: (delta: number) =
   const f = scaled(row);
   const unsure = row.base.confidence === 'low';
   return (
-    <View style={[styles.card, unsure && { borderColor: '#5A4420' }]}>
+    <View style={[styles.card, unsure && { borderColor: colors.carbs }]}>
       <Pressable
         onPress={onEdit}
         accessibilityRole="button"
@@ -103,7 +104,7 @@ function FoodCard({ row, onStep, onEdit }: { row: Row; onStep: (delta: number) =
           {[
             f.portion,
             // Skip the grams if the portion already says them, e.g. "1 bowl (200 g)".
-            f.grams && !(f.portion ?? '').includes(`${Math.round(f.grams)} g`) ? `${Math.round(f.grams)} g` : null,
+            f.grams && !(f.portion ?? '').includes(`${Math.round(f.grams)} g`) ? `${Math.round(f.grams)} g` : null,
           ]
             .filter(Boolean)
             .join(', ') || 'Portion not set'}
@@ -234,6 +235,29 @@ function FoodEditor({
   const [p, setP] = useState(food ? String(food.protein_g) : '');
   const [c, setC] = useState(food ? String(food.carbs_g) : '');
   const [fat, setFat] = useState(food ? String(food.fat_g) : '');
+  const [grams, setGrams] = useState(food?.grams ? String(Math.round(food.grams)) : '');
+  // What the food is at a known weight. Every new weight scales from this, never from the
+  // last keystroke, so typing 1, 2, 20, 200 lands on exactly what 200 g should be.
+  const [basis, setBasis] = useState(food?.grams ? food : null);
+  const changeGrams = (text: string) => {
+    setGrams(text);
+    const g = Number(text.replace(',', '.'));
+    if (!basis || !(g > 0)) return;
+    const next = scaleToGrams(basis, g);
+    setKcal(String(next.kcal));
+    setP(String(next.protein_g));
+    setC(String(next.carbs_g));
+    setFat(String(next.fat_g));
+  };
+  /** A number typed by hand becomes the new basis at the current weight. */
+  const typed = (set: (v: string) => void, key: 'kcal' | 'protein_g' | 'carbs_g' | 'fat_g') => (v: string) => {
+    set(v);
+    const g = Number(grams.replace(',', '.'));
+    if (basis && g > 0) {
+      const now = scaleToGrams(basis, g);
+      setBasis({ ...now, [key]: num(v), grams: g });
+    }
+  };
 
   const num = (s: string) => Math.max(0, Number(s.replace(',', '.')) || 0);
   const canSave = name.trim().length > 0;
@@ -267,10 +291,13 @@ function FoodEditor({
             />
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <NumberField label="kcal" value={kcal} onChange={setKcal} />
-            <NumberField label="Protein g" value={p} onChange={setP} />
-            <NumberField label="Carbs g" value={c} onChange={setC} />
-            <NumberField label="Fat g" value={fat} onChange={setFat} />
+            <NumberField label="Grams" value={grams} onChange={changeGrams} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <NumberField label="kcal" value={kcal} onChange={typed(setKcal, 'kcal')} />
+            <NumberField label="Protein g" value={p} onChange={typed(setP, 'protein_g')} />
+            <NumberField label="Carbs g" value={c} onChange={typed(setC, 'carbs_g')} />
+            <NumberField label="Fat g" value={fat} onChange={typed(setFat, 'fat_g')} />
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {onRemove ? (
@@ -289,6 +316,7 @@ function FoodEditor({
                   ...(food ?? blankFood),
                   name: name.trim(),
                   portion: portion.trim() || null,
+                  grams: Number(grams.replace(',', '.')) > 0 ? Number(grams.replace(',', '.')) : (food?.grams ?? null),
                   kcal: Math.round(num(kcal)),
                   protein_g: num(p),
                   carbs_g: num(c),
@@ -435,7 +463,7 @@ export default function MealReview() {
         {status === 'missing' ? <Text style={[words(400), styles.macro]}>This meal no longer exists.</Text> : null}
 
         {message ? (
-          <View style={[styles.card, { borderColor: '#5A4420', gap: 10 }]}>
+          <View style={[styles.card, { borderColor: colors.carbs, gap: 10 }]}>
             <Text style={[words(500), { fontSize: 14, lineHeight: 20, color: colors.text }]}>{message}</Text>
             {status === 'failed' && (meal?.photo_path || meal?.raw_input) ? (
               <Pressable onPress={read} accessibilityRole="button" style={styles.retry}>
@@ -483,7 +511,7 @@ export default function MealReview() {
             {fmt(total.kcal)}
             <Text style={[words(400), { fontSize: 14, color: colors.muted }]}>
               {' '}
-              kcal, P {Math.round(total.protein)}, C {Math.round(total.carbs)}, F {Math.round(total.fat)} g
+              kcal, P {Math.round(total.protein)}, C {Math.round(total.carbs)}, F {Math.round(total.fat)} g
             </Text>
           </Text>
         </View>

@@ -1,6 +1,7 @@
 // 2D front and back body map from the approved design. Each shape is coloured by
 // its own muscle's load; the selected group gets a white outline.
 import Svg, { Circle, Ellipse, G, Rect } from 'react-native-svg';
+import { colors } from '@/theme/tokens';
 
 export type Group = 'back' | 'legs' | 'chest' | 'shoulders' | 'arms';
 
@@ -41,8 +42,8 @@ export const GROUPS: { key: Group; label: string; muscles: string[] }[] = [
   },
 ];
 
-// Same load colours as the 3D body (Ember), a step darker so the flat map isn't glaring.
-export const FILL = { fresh: '#4A5694', working: '#D99A22', loaded: '#E85F27', neutral: '#3B3531' };
+// Same load colours as the 3D body: fresh green, working orange, loaded red, on the board.
+export const FILL = { fresh: colors.good, working: colors.middling, loaded: colors.low, neutral: colors.frame };
 
 export function fillFor(index: number | undefined): string {
   if (index == null) return FILL.neutral;
@@ -62,7 +63,7 @@ export function MuscleMap({
 }) {
   // Each 2D region shows the most loaded of the detailed muscles it stands for.
   const f = (...ms: string[]) => fillFor(Math.max(...ms.map((m) => load[m] ?? 0)));
-  const sel = (g: Group) => (g === selected ? '#F5F7FA' : 'none');
+  const sel = (g: Group) => (g === selected ? colors.chalk : 'none');
   const max = (...ms: string[]) => Math.max(...ms.map((m) => load[m] ?? 0));
   const shoulderFront = fillFor(max('front_delts', 'side_delts'));
   const height = (width * 196) / 334;

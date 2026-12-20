@@ -14,6 +14,7 @@ export function useTraining() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -29,13 +30,17 @@ export function useTraining() {
       return () => {
         active = false;
       };
-    }, []),
+      // tick: pull to refresh loads again.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tick]),
   );
+  /** Pull down to refresh: loads sessions and exercises again. */
+  const reload = useCallback(() => setTick((t) => t + 1), []);
 
   const byId = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
   const recovery = latest && latest.day === localToday() ? latest.recovery_pct : null;
   const weight = body?.weightKg ?? null;
   const load = useMemo(() => muscleLoadIndex(sessions, byId, weight, recovery), [sessions, byId, weight, recovery]);
 
-  return { exercises, byId, sessions, load, loaded, error, weight, recovery };
+  return { exercises, byId, sessions, load, loaded, error, weight, recovery, reload };
 }

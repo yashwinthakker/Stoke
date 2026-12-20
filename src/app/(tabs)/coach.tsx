@@ -21,7 +21,7 @@ import { listen, speechAvailable, type Listening } from '@/lib/speech';
 import { useProfile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import { fmt } from '@/data/sample-day';
-import { colors, numbers, words } from '@/theme/tokens';
+import { colors, numbers, words, screenTitle } from '@/theme/tokens';
 import { Overline } from '@/components/ui';
 
 type Message = {
@@ -113,12 +113,13 @@ function parse<T>(content: string): T | null {
   }
 }
 
-function Tile({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+/** A number written inline on the board, its label after it in small chalk. */
+function Figure({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
   return (
-    <View style={styles.tile}>
-      <Text style={[words(400), { fontSize: 11, color: colors.muted }]}>{label}</Text>
-      <Text style={[numbers, { fontSize: 18, color }]}>{value}</Text>
-    </View>
+    <Text style={[numbers, { fontSize: 22, color }]}>
+      {value}
+      <Text style={[words(500), { fontSize: 13, color: colors.muted }]}> {label}</Text>
+    </Text>
   );
 }
 
@@ -129,17 +130,17 @@ function PlanCard({ plan }: { plan: MorningPlan | null }) {
       <Overline>Today&apos;s plan</Overline>
       <Text style={[words(400), styles.coachText]}>{plan.headline}</Text>
       {plan.target_kcal ? (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Tile label="Calories" value={fmt(plan.target_kcal)} />
-          <Tile label="Protein" value={`${plan.target_protein_g} g`} color={colors.protein} />
-          <Tile label="Carbs" value={`${plan.target_carbs_g} g`} color={colors.carbs} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4 }}>
+          <Figure label="kcal" value={fmt(plan.target_kcal)} />
+          <Figure label="protein" value={`${plan.target_protein_g}\u00a0g`} color={colors.protein} />
+          <Figure label="carbs" value={`${plan.target_carbs_g}\u00a0g`} color={colors.carbs} />
         </View>
       ) : null}
       <Text style={[words(400), { fontSize: 14, lineHeight: 20, color: colors.soft }]}>
         {plan.fuel} {plan.training}
       </Text>
       <Pressable onPress={() => router.push('/plan')} accessibilityRole="button">
-        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Today&apos;s session is ready ›</Text>
+        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Open today&apos;s session</Text>
       </Pressable>
     </View>
   );
@@ -154,7 +155,7 @@ function ReviewCard({ review }: { review: DayReview | null }) {
         {review.nutrition_fix} {review.training_watch}
       </Text>
       <Pressable onPress={() => router.push('/review')} accessibilityRole="button">
-        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Open the full review ›</Text>
+        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Open the full review</Text>
       </Pressable>
     </View>
   );
@@ -331,7 +332,7 @@ export default function CoachScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 84 : 0}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Text style={[words(600), { fontSize: 20, color: colors.text }]} accessibilityRole="header">
+        <Text style={screenTitle} accessibilityRole="header">
           Coach
         </Text>
       </View>
@@ -495,9 +496,8 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.fuelDeep,
     borderWidth: 1,
-    borderColor: colors.fuelBorder,
+    borderColor: colors.rule,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -506,11 +506,10 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     maxWidth: '88%',
     gap: 6,
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
+    paddingVertical: 4,
+    paddingLeft: 12,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.yellow,
   },
   logActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 4 },
   logAction: { minHeight: 32, justifyContent: 'center' },
@@ -525,18 +524,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.raised,
   },
   stamp: { textAlign: 'center', fontSize: 11, color: colors.muted },
+  // The coach writes straight on the board: no bubble, a 2 pt chalk rule down the left.
   coachBubble: {
     alignSelf: 'flex-start',
-    maxWidth: '86%',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    borderBottomRightRadius: 18,
-    borderBottomLeftRadius: 4,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    maxWidth: '92%',
+    borderLeftWidth: 2,
+    borderLeftColor: colors.dash,
+    paddingVertical: 4,
+    paddingLeft: 12,
   },
   userBubble: {
     alignSelf: 'flex-end',
@@ -574,7 +569,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
   },
-  tile: { flex: 1, backgroundColor: colors.raised, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10 },
   send: {
     width: 46,
     height: 46,

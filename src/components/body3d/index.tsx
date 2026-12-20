@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 32,
     borderRadius: 999,
-    backgroundColor: 'rgba(31, 28, 26, 0.85)',
+    backgroundColor: colors.board,
   },
   dot: { width: 8, height: 8, borderRadius: 4 },
 });

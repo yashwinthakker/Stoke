@@ -2,7 +2,7 @@
 // and a link to share a day as an Instagram Story.
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, Path, Svg } from '@/components/icon';
@@ -11,7 +11,7 @@ import { fmt } from '@/data/sample-day';
 import { useProfile } from '@/lib/profile';
 import { addDays, daySummaries, streaks, weekStats, type DaySummary } from '@/lib/progress';
 import { localToday } from '@/lib/whoop';
-import { colors, numbers, words } from '@/theme/tokens';
+import { colors, numbers, words, screenTitle } from '@/theme/tokens';
 
 const LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const letter = (day: string) => LETTERS[new Date(`${day}T12:00:00Z`).getUTCDay()];
@@ -61,7 +61,7 @@ function ScoreBars({ days, today }: { days: DaySummary[]; today: string }) {
                         borderColor: colors.fuel,
                         backgroundColor: 'transparent',
                       }
-                    : { backgroundColor: isBest ? colors.fuel : '#1F6B4C' },
+                    : { backgroundColor: isBest ? colors.fuel : colors.good },
                 ]}
               />
             </View>
@@ -95,6 +95,7 @@ export default function ProgressScreen() {
   const { targets, profile } = useProfile();
   const [range, setRange] = useState<'week' | 'month'>('week');
   const [history, setHistory] = useState<DaySummary[] | null>(null);
+  const [tick, setTick] = useState(0);
   const today = localToday();
 
   // One load covers the streak (up to a year back) and both ranges.
@@ -107,7 +108,9 @@ export default function ProgressScreen() {
       return () => {
         active = false;
       };
-    }, [today, targets]),
+      // tick: pull to refresh loads again.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [today, targets, tick]),
   );
 
   const n = range === 'week' ? 7 : 30;
@@ -151,15 +154,18 @@ export default function ProgressScreen() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.ink }}
-      contentContainerStyle={[styles.page, { paddingTop: insets.top + 12 }]}>
+      contentContainerStyle={[styles.page, { paddingTop: insets.top + 12 }]}
+      refreshControl={
+        <RefreshControl refreshing={false} onRefresh={() => setTick((t) => t + 1)} tintColor={colors.ember} />
+      }>
       <View style={styles.header}>
         <View style={{ gap: 2 }}>
           <Link href="/history" asChild>
             <Pressable accessibilityRole="link">
-              <Overline>{range === 'week' ? 'Last 7 days' : 'Last 30 days'}, history ›</Overline>
+              <Overline>{range === 'week' ? 'Last 7 days' : 'Last 30 days'}. See history</Overline>
             </Pressable>
           </Link>
-          <Text style={[words(600), styles.title]} accessibilityRole="header">
+          <Text style={screenTitle} accessibilityRole="header">
             Progress
           </Text>
         </View>
@@ -185,9 +191,22 @@ export default function ProgressScreen() {
 
       {early ? (
         // Until three days are logged there's nothing to compare, so one line instead of zeros.
-        <View style={[styles.card, { gap: 6 }]}>
+        <View style={[styles.card, { gap: 14 }]}>
+          {/* The week as seven empty chalk columns, a stroke for each day logged so far. */}
+          <View style={[styles.bars, { height: 64 }]} accessible accessibilityLabel={`${loggedDays} of 3 days logged`}>
+            {Array.from({ length: 7 }, (_, i) => (
+              <View key={i} style={[styles.barCol, { paddingHorizontal: 5 }]}>
+                <View
+                  style={[
+                    styles.bar,
+                    { height: i < loggedDays ? 48 : 2, backgroundColor: i < loggedDays ? colors.yellow : colors.rule },
+                  ]}
+                />
+              </View>
+            ))}
+          </View>
           <Text style={[words(600), { fontSize: 17, color: colors.text }]}>
-            {loggedDays === 0 ? 'Log a meal to start your streak.' : `${loggedDays} of 3 days logged.`}
+            {loggedDays === 0 ? 'Log a meal to start.' : `${loggedDays} of 3 days logged.`}
           </Text>
           <Text style={[words(400), styles.small]}>Your trends show up after three days.</Text>
         </View>
@@ -249,7 +268,7 @@ export default function ProgressScreen() {
             ) : (
               <Pressable onPress={() => router.push('/setup')} accessibilityRole="button">
                 <Text style={[words(400), styles.small, { fontSize: 13 }]}>
-                  Set your goal to get a Fuel score for each day. <Text style={{ color: colors.fuel }}>Set goal ›</Text>
+                  Set your goal to get a Fuel score for each day. <Text style={{ color: colors.fuel }}>Set goal</Text>
                 </Text>
               </Pressable>
             )}
@@ -262,7 +281,7 @@ export default function ProgressScreen() {
                 <>
                   <Text style={[numbers, { fontSize: 30, lineHeight: 33, color: colors.text }]}>
                     {balance < 0 ? '−' : '+'}
-                    {fmt(Math.abs(balance))} kcal
+                    {fmt(Math.abs(balance))} kcal
                   </Text>
                   <Text style={[words(400), styles.small, { fontSize: 12 }]}>
                     Eaten {fmt(eaten)}, burned {fmt(burned)}, {balanced.length} {balanced.length === 1 ? 'day' : 'days'}
@@ -278,20 +297,20 @@ export default function ProgressScreen() {
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={[numbers, { fontSize: 22, color: onTrack ? colors.fuel : colors.carbs }]}>
                   ≈ {balance < 0 ? '−' : '+'}
-                  {(Math.abs(balance) / 7700).toFixed(1)} kg
+                  {(Math.abs(balance) / 7700).toFixed(1)} kg
                 </Text>
                 <Text style={[words(400), styles.small]}>{onTrack ? 'on track for goal' : 'off your goal'}</Text>
               </View>
             ) : null}
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.rule }}>
             {[
               ['Longest streak', `${st.best} ${st.best === 1 ? 'day' : 'days'}`],
               ['Protein streak', `${proteinBest} ${proteinBest === 1 ? 'day' : 'days'}`],
               ['Best week', bestWeek ? `${bestWeek} avg` : '–'],
-            ].map(([label, value]) => (
-              <View key={label} style={styles.tile}>
+            ].map(([label, value], i) => (
+              <View key={label} style={[styles.tile, i > 0 && styles.tileDivided]}>
                 <Text style={[words(400), styles.small]}>{label}</Text>
                 <Text style={[numbers, { fontSize: 20, color: colors.text }]}>{value}</Text>
               </View>
@@ -302,8 +321,8 @@ export default function ProgressScreen() {
             <Overline>This {range === 'week' ? 'week' : 'month'}</Overline>
             <Text style={[words(400), { fontSize: 13, lineHeight: 19, color: colors.soft }]}>
               {stats.daysLogged} of {n} days logged
-              {stats.avgKcal != null ? `, avg ${fmt(stats.avgKcal)} kcal` : ''}
-              {stats.avgProtein != null ? `, ${Math.round(stats.avgProtein)} g protein` : ''}
+              {stats.avgKcal != null ? `, avg ${fmt(stats.avgKcal)} kcal` : ''}
+              {stats.avgProtein != null ? `, ${Math.round(stats.avgProtein)} g protein` : ''}
               {`, protein target hit ${stats.proteinHitDays}×`}
               {stats.workouts ? `, ${stats.workouts} gym ${stats.workouts === 1 ? 'session' : 'sessions'}` : ''}
               {stats.avgRecovery != null ? `, avg readiness ${Math.round(stats.avgRecovery)}%` : ''}
@@ -348,12 +367,12 @@ const styles = StyleSheet.create({
   },
   segBtn: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 7 },
   segOn: { backgroundColor: colors.line },
+  // Sections sit between chalk rules on the board, not in filled cards.
   card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 18,
-    padding: 16,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.rule,
+    paddingVertical: 16,
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   small: { fontSize: 11, color: colors.muted },
@@ -364,14 +383,10 @@ const styles = StyleSheet.create({
   axis: { flex: 1, textAlign: 'center', fontSize: 11, color: colors.muted },
   tile: {
     flex: 1,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
     paddingVertical: 10,
-    paddingHorizontal: 12,
     gap: 2,
   },
+  tileDivided: { borderLeftWidth: 1, borderLeftColor: colors.rule, paddingLeft: 12 },
   share: {
     height: 46,
     borderRadius: 14,

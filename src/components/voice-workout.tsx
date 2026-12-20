@@ -42,7 +42,7 @@ function setsText(sets: ParsedItem['sets'], bodyweight: boolean): string {
   const lo = Math.min(...kgs);
   const hi = Math.max(...kgs);
   const plus = bodyweight ? '+' : '';
-  const kgText = !kgs.length ? '' : lo === hi ? `${plus}${lo} kg` : `${plus}${lo}–${hi} kg`;
+  const kgText = !kgs.length ? '' : lo === hi ? `${plus}${lo} kg` : `${plus}${lo}–${hi} kg`;
   return kgText ? `${repText}, ${kgText}` : repText;
 }
 
@@ -61,7 +61,10 @@ export function VoiceWorkout({
   exercises,
   onAdd,
   onClose,
+  typing = false,
 }: {
+  /** Opened with "Type it": no microphone, the keyboard straight away. */
+  typing?: boolean;
   visible: boolean;
   exercises: Exercise[];
   onAdd: (blocks: VoiceBlock[], created: Exercise[]) => void;
@@ -79,7 +82,7 @@ export function VoiceWorkout({
   const session = useRef<Listening | null>(null);
   const before = useRef('');
   const byId = new Map(exercises.map((e) => [e.id, e]));
-  const canSpeak = speechAvailable();
+  const canSpeak = speechAvailable() && !typing;
 
   function reset() {
     session.current?.stop();
@@ -225,6 +228,7 @@ export function VoiceWorkout({
               onChangeText={setText}
               placeholder={EXAMPLE}
               placeholderTextColor={colors.placeholder}
+              autoFocus={typing}
               multiline
               style={[words(400), styles.input]}
               accessibilityLabel="What you did"
@@ -364,7 +368,9 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: colors.fuelDeep,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.dash,
     alignItems: 'center',
     justifyContent: 'center',
   },
