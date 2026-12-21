@@ -12,6 +12,7 @@ import { View } from 'react-native';
 import { Setup } from '@/app/setup';
 import { Welcome } from '@/components/welcome';
 import { HealthProvider, useHealth } from '@/lib/health';
+import { handleNotifications, registerPush } from '@/lib/push';
 import { ProfileProvider, useProfile } from '@/lib/profile';
 import { SessionProvider, useSession } from '@/lib/session';
 import { useWhoop, WhoopProvider } from '@/lib/whoop';
@@ -88,6 +89,15 @@ function useSiriKey(ready: boolean) {
   }, [ready]);
 }
 
+/** Once set up: keep this phone's push token fresh (never asks; Coach asks after the first brief). */
+function usePush(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    registerPush(false).catch(() => {});
+    return handleNotifications();
+  }, [ready]);
+}
+
 /** First time → setup (Apple Health, goal, about you...). After that → the app. */
 function App() {
   const { profile, loading } = useProfile();
@@ -95,6 +105,7 @@ function App() {
   const health = useHealth();
 
   useSiriKey(!!profile?.onboarded_at);
+  usePush(!!profile?.onboarded_at);
   if (loading) return <View style={{ flex: 1, backgroundColor: colors.ink }} />;
   if (!profile?.onboarded_at) {
     return (
@@ -132,7 +143,8 @@ function App() {
         <Stack.Screen name="meal/[id]" />
         <Stack.Screen name="setup" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="workout/[id]" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="plan" />
+        <Stack.Screen name="exercise/[id]" />
+        <Stack.Screen name="muscle/[group]" />
         <Stack.Screen name="review" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="history" />
         <Stack.Screen name="share" options={{ presentation: 'fullScreenModal' }} />

@@ -1,6 +1,8 @@
 // WHOOP calls this the moment a new recovery, sleep or workout is ready (webhooks, v2).
 // We check WHOOP's signature, answer straight away, and re-sync that person in the background.
 import { admin, env, syncUserOrRecord } from '../_shared/whoop.ts';
+import { morningDue } from '../_shared/brief-plan.ts';
+import { localClock, writeMorning } from '../_shared/briefs.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -20,6 +22,21 @@ async function validSignature(raw: string, timestamp: string, signature: string)
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
   return diff === 0;
+}
+
+/** The morning briefs on waking, unless already written today (or it's before 4am / after lunch). */
+async function morningOnWake(db: ReturnType<typeof admin>, userId: string) {
+  const { data: profile } = await db.from('profiles').select('timezone, onboarded_at').eq('id', userId).maybeSingle();
+  if (!profile?.onboarded_at) return;
+  const { day, hour } = localClock(profile.timezone as string | null);
+  const { count } = await db
+    .from('coach_messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('kind', 'morning_plan')
+    .eq('day', day);
+  if (!morningDue({ hour, source: 'whoop', written: (count ?? 0) > 0, recoveryToday: true })) return;
+  await writeMorning(db, userId, { notify: true, source: 'whoop' });
 }
 
 Deno.serve(async (req) => {
@@ -51,6 +68,8 @@ Deno.serve(async (req) => {
       await db.from('whoop_workouts').delete().eq('user_id', userId).eq('whoop_id', event.id);
     }
     await syncUserOrRecord(db, userId as string, 3);
+    // Recovery scored means they've woken up: write the morning briefs now and send the push.
+    if (event.type === 'recovery.updated') await morningOnWake(db, userId as string);
   })().catch((err) => console.error('Webhook sync failed', event.type, err));
 
   EdgeRuntime.waitUntil(work);

@@ -5,6 +5,8 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { dayShort } from '@/components/metrics';
+import { Scrub } from '@/components/scrub';
 import { Icon, Path, Svg } from '@/components/icon';
 import { Overline } from '@/components/ui';
 import { fmt } from '@/data/sample-day';
@@ -36,38 +38,44 @@ function ScoreBars({ days, today }: { days: DaySummary[]; today: string }) {
   const compact = days.length > 10;
   return (
     <View style={{ gap: 6 }}>
-      <View style={[styles.bars, { gap: compact ? 3 : 8 }]}>
-        {days.map((d) => {
-          const isToday = d.day === today;
-          const isBest = !isToday && d.score != null && d.score === best && best > 0;
-          const h = Math.max(d.score ? 4 : 0, (d.score ?? 0) * 0.9);
-          return (
-            <View
-              key={d.day}
-              style={styles.barCol}
-              accessible
-              accessibilityLabel={`${d.day}: Fuel score ${d.score ?? 'not logged'}`}>
-              {!compact && d.score != null ? (
-                <Text style={[numbers, { fontSize: 13, color: isBest ? colors.text : colors.muted }]}>{d.score}</Text>
-              ) : null}
-              <View
-                style={[
-                  styles.bar,
-                  { height: h, borderRadius: compact ? 3 : 6 },
-                  isToday
-                    ? {
-                        borderWidth: 1.5,
-                        borderStyle: 'dashed',
-                        borderColor: colors.fuel,
-                        backgroundColor: 'transparent',
-                      }
-                    : { backgroundColor: isBest ? colors.fuel : colors.good },
-                ]}
-              />
-            </View>
-          );
-        })}
-      </View>
+      <Scrub
+        values={days.map((d) => d.score)}
+        kind="bars"
+        label={`Fuel score, last ${days.length} days`}
+        describe={(i) => `${dayShort(days[i].day)}: score ${days[i].score ?? 'not logged'}`}>
+        {(pick) => (
+          <View style={[styles.bars, { gap: compact ? 3 : 8 }]}>
+            {days.map((d, i) => {
+              const isToday = d.day === today;
+              const isBest = !isToday && d.score != null && d.score === best && best > 0;
+              const h = Math.max(d.score ? 4 : 0, (d.score ?? 0) * 0.9);
+              return (
+                <View key={d.day} style={[styles.barCol, pick != null && i !== pick && { opacity: 0.35 }]}>
+                  {!compact && d.score != null ? (
+                    <Text style={[numbers, { fontSize: 13, color: isBest ? colors.text : colors.muted }]}>
+                      {d.score}
+                    </Text>
+                  ) : null}
+                  <View
+                    style={[
+                      styles.bar,
+                      { height: h, borderRadius: compact ? 3 : 6 },
+                      isToday
+                        ? {
+                            borderWidth: 1.5,
+                            borderStyle: 'dashed',
+                            borderColor: colors.fuel,
+                            backgroundColor: 'transparent',
+                          }
+                        : { backgroundColor: isBest ? colors.fuel : colors.good },
+                    ]}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </Scrub>
       {!compact ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {days.map((d) => (

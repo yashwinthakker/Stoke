@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkTargets, kcalFrom, refillCarbs } from './target-check.ts';
+import { checkTargets, kcalFrom, refillCarbs } from '../../supabase/functions/_shared/target-check.ts';
 
 const me = { weightKg: 84, floorKcal: 1800 };
 const texts = (t: Parameters<typeof checkTargets>[0]) => checkTargets(t, me).map((n) => n.text);

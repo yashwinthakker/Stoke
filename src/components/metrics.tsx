@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
+import { Scrub } from '@/components/scrub';
 import { Icon, type IconName } from '@/components/icon';
 import type { Trend } from '@/lib/metrics';
 import { colors, label, numbers, radius, words } from '@/theme/tokens';
@@ -183,7 +184,20 @@ export function Panel({ children, style }: { children: ReactNode; style?: StyleP
   return <View style={[styles.panel, style]}>{children}</View>;
 }
 
-/** Bars for each day and a dashed line at your average, labelled with its value. */
+/** A day as "Mon 15 Dec". */
+export function dayShort(day: string): string {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
+/**
+ * Bars for each day and a dashed line at your average, labelled with its value. With `days` and
+ * `format` it can be touched: drag across it to read any day.
+ */
 export function TrendChart({
   values,
   average,
@@ -192,6 +206,9 @@ export function TrendChart({
   labels,
   height = 180,
   width,
+  days,
+  format,
+  title = 'Chart',
 }: {
   values: (number | null)[];
   average: number | null;
@@ -200,6 +217,9 @@ export function TrendChart({
   labels: [string, string, string];
   height?: number;
   width: number;
+  days?: string[];
+  format?: (v: number) => string;
+  title?: string;
 }) {
   const plotH = height - 22;
   const max = Math.max(1, ...values.map((v) => v ?? 0), average ?? 0) * 1.15;
@@ -207,16 +227,15 @@ export function TrendChart({
   const gap = n > 14 ? 3 : 8;
   const barW = Math.max(2, (width - gap * (n - 1)) / n);
   const y = (v: number) => plotH - (v / max) * plotH;
-  return (
-    <View
-      accessible
-      accessibilityLabel={`Chart of the last ${n} days${averageLabel ? `, average ${averageLabel}` : ''}`}>
+  const shown = values.map((v) => (v != null && v > 0 ? v : null));
+  const draw = (pick: number | null) => (
+    <View>
       <Svg width={width} height={plotH}>
         {[0.25, 0.5, 0.75].map((f) => (
           <Line key={f} x1={0} x2={width} y1={plotH * f} y2={plotH * f} stroke={colors.hairline} strokeWidth={1} />
         ))}
-        {values.map((v, i) =>
-          v == null || v <= 0 ? null : (
+        {shown.map((v, i) =>
+          v == null ? null : (
             <Rect
               key={i}
               x={i * (barW + gap)}
@@ -225,7 +244,7 @@ export function TrendChart({
               height={plotH - y(v)}
               rx={Math.min(3, barW / 2)}
               fill={color}
-              opacity={i === n - 1 ? 1 : 0.7}
+              opacity={pick == null ? (i === n - 1 ? 1 : 0.7) : i === pick ? 1 : 0.35}
             />
           ),
         )}
@@ -241,11 +260,30 @@ export function TrendChart({
           />
         ) : null}
       </Svg>
-      {average != null && averageLabel ? (
+      {average != null && averageLabel && pick == null ? (
         <View style={[styles.avgTag, { top: Math.max(0, y(average) - 11) }]}>
           <Text style={[numbers, styles.avgText]}>avg {averageLabel}</Text>
         </View>
       ) : null}
+    </View>
+  );
+  return (
+    <View>
+      {days && format ? (
+        <Scrub
+          values={shown}
+          kind="bars"
+          label={title}
+          describe={(i) => `${dayShort(days[i])}: ${shown[i] != null ? format(shown[i]!) : 'nothing logged'}`}>
+          {(pick) => draw(pick)}
+        </Scrub>
+      ) : (
+        <View
+          accessible
+          accessibilityLabel={`Chart of the last ${n} days${averageLabel ? `, average ${averageLabel}` : ''}`}>
+          {draw(null)}
+        </View>
+      )}
       <View style={[styles.rowBetween, { marginTop: 6 }]}>
         {labels.map((l, i) => (
           <Text key={i} style={[words(500), styles.axis]}>

@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState } from 'react-native';
 
 import { healthAvailable, readHealthProfile, requestHealthAccess, syncAppleHealth, type HealthProfile } from '@/lib/apple-health';
+import { healthKit } from '@/lib/healthkit';
 import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import { bmr } from '@/lib/targets';
@@ -71,6 +72,27 @@ export function HealthProvider({ children }: { children: ReactNode }) {
       return null;
     }
   }, [available, update, sync]);
+
+  // New sleep, HRV or active energy wakes Stoke in the background (hourly at most), so last night's
+  // data reaches the server before the 7:00 brief is written instead of waiting for the app to open.
+  useEffect(() => {
+    const hk = healthKit();
+    if (!connected || !hk) return;
+    const types = [
+      'HKCategoryTypeIdentifierSleepAnalysis',
+      'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
+      'HKQuantityTypeIdentifierActiveEnergyBurned',
+    ] as const;
+    hk.configureBackgroundTypes([...types], 2 /* hourly */).catch(() => {});
+    const subs = types.map((t) => {
+      try {
+        return hk.subscribeToChanges(t, () => sync());
+      } catch {
+        return null;
+      }
+    });
+    return () => subs.forEach((sub) => sub?.remove?.());
+  }, [connected, sync]);
 
   // Sync on open and whenever the app comes back to the front.
   useEffect(() => {

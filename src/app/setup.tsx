@@ -43,6 +43,7 @@ import { useHealth } from '@/lib/health';
 import { useSession, type DataSource } from '@/lib/session';
 import { listen, speechAvailable, type Listening } from '@/lib/speech';
 import { localToday, useWhoop } from '@/lib/whoop';
+import { postChange } from '@/lib/change-note';
 import { useProfile, type Profile } from '@/lib/profile';
 import { ACTIVITIES, baseTargets, type Activity, type Body, type Pace, type Sex } from '@/lib/targets';
 import { colors, numbers, radius, words, screenTitle } from '@/theme/tokens';
@@ -99,6 +100,15 @@ const AIMS: { key: EngineGoal; label: string }[] = [
 ];
 
 const PLACEHOLDER = colors.placeholder;
+
+/** The iOS-style check on a chosen row. */
+function Tick() {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24">
+      <Path d="M4 12.5l5.5 5.5L20 6" stroke={colors.yellow} strokeWidth={3} fill="none" strokeLinecap="round" />
+    </Svg>
+  );
+}
 
 function Radio({ on }: { on: boolean }) {
   return (
@@ -543,6 +553,15 @@ export function Setup({
     if (!body) return;
     setBusy(true);
     setError(null);
+    // What the goals were, so the coach can say what changed (only once set up, not the first time).
+    const before = profile?.onboarded_at
+      ? {
+          titles: (profile.goals ?? []).map((g) => g.title),
+          goal: profile.goal ?? null,
+          pace: profile.goal_pace ?? null,
+          kcal: profile.target_kcal,
+        }
+      : null;
     try {
       await save(body, {
         diet_type: diet,
@@ -563,6 +582,7 @@ export function Setup({
         // First time: setup counts as finished only after the targets screen.
         ...(firstRun && !profile?.onboarded_at ? { onboarded_at: null } : {}),
       });
+      if (before) postChange('goals', before);
       setIndex(steps.indexOf('targets'));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -754,9 +774,11 @@ export function Setup({
             {usable.length ? (
               <View style={styles.aim}>
                 <View style={styles.aimHead}>
-                  <Text style={[words(600), { fontSize: 15, lineHeight: 21, color: colors.text, flex: 1 }]}>
-                    {aimLine}
-                  </Text>
+                  {!(askAim && options.length) ? (
+                    <Text style={[words(600), { fontSize: 15, lineHeight: 21, color: colors.text, flex: 1 }]}>
+                      {aimLine}
+                    </Text>
+                  ) : null}
                   {!askAim ? (
                     <Pressable onPress={() => setShowAim(true)} hitSlop={10} accessibilityRole="button">
                       <Text style={[words(600), { fontSize: 14, color: colors.emberText }]}>Change</Text>
@@ -786,32 +808,40 @@ export function Setup({
                   </View>
                 ) : null}
                 {askAim && options.length ? (
-                  // Pace rows: what each pace gets to by the goal's date.
-                  <View style={styles.paces} accessibilityRole="radiogroup">
-                    {options.map((o) => {
-                      const on = o.pace === pace;
-                      const name = o.pace === 'gentle' ? 'Gentle' : o.pace === 'steady' ? 'Steady' : 'Faster';
-                      return (
-                        <Pressable
-                          key={o.pace}
-                          onPress={() => setPickedPace(o.pace)}
-                          style={styles.paceRow}
-                          accessibilityRole="radio"
-                          accessibilityState={{ checked: on }}>
-                          <Text
-                            style={[
-                              words(on ? 600 : 500),
-                              { flex: 1, fontSize: 15, color: on ? colors.text : colors.soft },
-                            ]}>
-                            {name}:{' '}
-                            {o.kg != null && weightGoalCard?.date
-                              ? `${o.kg}\u00a0kg by ${dayMonth(weightGoalCard.date)}`
-                              : `about ${o.rate}\u00a0kg a week`}
-                          </Text>
-                          <Radio on={on} />
-                        </Pressable>
-                      );
-                    })}
+                  // Pace rows: what each pace gets to by the goal's date, the chosen one ticked.
+                  <View style={{ marginTop: 12 }}>
+                    <Text style={[words(500), { fontSize: 13, color: colors.chalkDim, paddingBottom: 6 }]}>
+                      {weightGoalCard?.date ? `By ${dayMonth(weightGoalCard.date)}` : 'Each week'}
+                    </Text>
+                    <View style={styles.paces} accessibilityRole="radiogroup">
+                      {options.map((o) => {
+                        const on = o.pace === pace;
+                        const name = o.pace === 'gentle' ? 'Gentle' : o.pace === 'steady' ? 'Steady' : 'Faster';
+                        return (
+                          <Pressable
+                            key={o.pace}
+                            onPress={() => setPickedPace(o.pace)}
+                            style={styles.paceRow}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: on }}>
+                            <Text
+                              style={[
+                                words(on ? 600 : 400),
+                                { flex: 1, fontSize: 15, color: on ? colors.text : colors.soft },
+                              ]}>
+                              {name}
+                            </Text>
+                            <Text style={[numbers, { fontSize: 20, color: on ? colors.text : colors.soft }]}>
+                              {o.kg != null && weightGoalCard?.date ? `${o.kg} kg` : `${o.rate} kg`}
+                            </Text>
+                            <Text style={[words(400), { width: 74, fontSize: 13, color: colors.chalkFaint }]}>
+                              {o.kg != null && weightGoalCard?.date ? `${o.rate} a week` : 'a week'}
+                            </Text>
+                            <View style={{ width: 22, alignItems: 'center' }}>{on ? <Tick /> : null}</View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
                   </View>
                 ) : null}
                 {kgSaid && (goal === 'maintain' || goal === 'performance') ? (
@@ -980,8 +1010,7 @@ export function Setup({
             <Text style={[words(400), styles.sub]}>Higher on hard training days.</Text>
             <View style={styles.targetFrame}>
               <View style={styles.hero}>
-                <Text style={[words(500), styles.heroLabel]}>Calories</Text>
-                <Num value={fmt(preview.kcal)} unit=" kcal" size={60} color={colors.fuel} />
+                  <Num value={fmt(preview.kcal)} unit=" kcal" size={60} color={colors.fuel} />
               </View>
               <View style={styles.macros}>
                 {(
@@ -1171,7 +1200,7 @@ const styles = StyleSheet.create({
   // The plan line is plain chalk text on the board, Change inline.
   aim: { gap: 4, marginTop: 20 },
   aimSwitch: { flexDirection: 'row', gap: 6, marginTop: 12 },
-  paces: { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.rule },
+  paces: { borderTopWidth: 1, borderTopColor: colors.rule },
   paceRow: {
     flexDirection: 'row',
     alignItems: 'center',

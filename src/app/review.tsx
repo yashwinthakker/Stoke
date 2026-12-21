@@ -180,7 +180,7 @@ export default function ReviewScreen() {
 
             <Pressable
               style={[styles.card, styles.tomorrow]}
-              onPress={() => router.push('/plan')}
+              onPress={() => router.push('/coach?session=1')}
               accessibilityRole="button">
               <View style={{ flex: 1, gap: 3 }}>
                 <Overline>Tomorrow</Overline>

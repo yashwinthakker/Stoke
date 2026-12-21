@@ -22,6 +22,10 @@ export type Profile = {
   target_fat_g: number | null;
   targets_manual: boolean;
   hide_numbers: boolean;
+  /** The morning plan notification (on unless turned off in Profile). */
+  brief_push?: boolean;
+  /** When the app was last opened (updated at most every 6 hours). */
+  last_seen_at?: string | null;
   onboarded_at: string | null;
   display_name: string | null;
   // Goal details
@@ -122,6 +126,10 @@ async function keepFresh(p: Profile | null, uid: string): Promise<Profile | null
   const patch: Partial<Profile> = {};
   const tz = deviceTimeZone();
   if (p.timezone !== tz) patch.timezone = tz;
+  // Seen lately (at most every 6 hours): the morning briefs stop after 3 days away.
+  if (!p.last_seen_at || Date.now() - Date.parse(p.last_seen_at) > 6 * 3_600_000) {
+    patch.last_seen_at = new Date().toISOString();
+  }
   const body = toBody(p);
   if (body && !p.targets_manual) {
     const t = baseTargets(body, await recentBurn());

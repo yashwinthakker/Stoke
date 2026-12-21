@@ -53,7 +53,7 @@
         {
           "NSHealthShareUsageDescription": "Stoke reads your sleep, workouts, heart rate variability, resting heart rate and calories burned to set your food targets and coach your training.",
           "NSHealthUpdateUsageDescription": "Stoke only reads from Apple Health and doesn't save anything to it. If a later version adds saving, it will only save meals and workouts you log in Stoke, and will ask you first.",
-          "background": false
+          "background": true
         }
       ],
       "@react-native-community/datetimepicker",
@@ -67,7 +67,13 @@
           ]
         }
       ],
-      "./plugins/with-siri"
+      "./plugins/with-siri",
+      [
+        "expo-notifications",
+        {
+          "color": "#F2E16B"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

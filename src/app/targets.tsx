@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { useProfile } from '@/lib/profile';
+import { postChange } from '@/lib/change-note';
 import { checkTargets, kcalFrom, refillCarbs } from '@/lib/target-check';
 import { bmr, type Targets } from '@/lib/targets';
 import { colors, numbers, words } from '@/theme/tokens';
@@ -118,6 +119,8 @@ function TargetsForm({ initial }: { initial: Targets }) {
       if (kind === 'save')
         await saveManualTargets({ kcal: n(kcal), protein: n(protein), carbs: n(carbs), fat: n(fat) });
       else await resetTargets();
+      // The coach notes the change in the chat, with a short analysis.
+      postChange('targets', initial);
       close();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

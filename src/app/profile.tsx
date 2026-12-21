@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text
 
 import { ComingSoon } from '@/components/coming-soon';
 import { Icon } from '@/components/icon';
+import { registerPush } from '@/lib/push';
 import { Card, Overline } from '@/components/ui';
 import { useHealth } from '@/lib/health';
 import { useProfile } from '@/lib/profile';
@@ -255,7 +256,32 @@ function GoalCard() {
           accessibilityLabel="Hide calorie numbers"
         />
       </View>
+      <MorningSwitch />
     </Card>
+  );
+}
+
+/** The once-a-day morning notification: on by default once allowed; asks for permission if needed. */
+function MorningSwitch() {
+  const { profile, update } = useProfile();
+  const on = profile?.brief_push !== false;
+  const change = async (next: boolean) => {
+    if (next) await registerPush(true);
+    update({ brief_push: next }).catch(() => {});
+  };
+  return (
+    <View style={styles.toggleRow}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[words(500), styles.text]}>Morning plan notification</Text>
+        <Text style={[words(400), styles.note]}>When you wake (WHOOP) or at 7:00.</Text>
+      </View>
+      <Switch
+        value={on}
+        onValueChange={change}
+        trackColor={{ true: colors.fuel, false: colors.line }}
+        accessibilityLabel="Morning plan notification"
+      />
+    </View>
   );
 }
 

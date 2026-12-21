@@ -197,7 +197,7 @@ export default function LogScreen() {
               <Text style={[words(600), { color: colors.ink, fontSize: 15 }]}>Start a workout</Text>
             </Pressable>
             <Pressable
-              onPress={() => router.replace('/plan')}
+              onPress={() => router.replace('/coach?session=1')}
               accessibilityRole="button"
               style={{ paddingVertical: 8 }}>
               <Text style={[words(600), { color: colors.fuel, fontSize: 14 }]}>

@@ -149,15 +149,24 @@ export async function getSession(id: string): Promise<Session | null> {
 
 /** Saves a session (new or edited) with all its sets. */
 export async function saveSession(
-  session: { id?: string; name: string | null; started_at?: string },
+  session: { id?: string; name: string | null; started_at?: string; log_id?: string },
   sets: GymSet[],
 ): Promise<string> {
   let id = session.id;
+  // Saving the same thing twice (Done tapped again after a dropped connection) keeps one workout.
+  if (!id && session.log_id) {
+    const { data: same } = await supabase
+      .from('gym_sessions')
+      .select('id')
+      .eq('log_id', session.log_id)
+      .maybeSingle();
+    if (same) return same.id as string;
+  }
   if (!id) {
     const started = session.started_at ?? new Date().toISOString();
     const { data, error } = await supabase
       .from('gym_sessions')
-      .insert({ name: session.name, started_at: started, day: localToday() })
+      .insert({ name: session.name, started_at: started, day: localToday(), log_id: session.log_id ?? null })
       .select('id')
       .single();
     if (error) throw new Error(error.message);

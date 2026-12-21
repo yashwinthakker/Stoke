@@ -1,6 +1,9 @@
 // POST { message } → the coach's reply, grounded in the person's own data:
 // goal and targets, today's meals, readiness/load/sleep from Apple Health (or WHOOP), recent workouts.
 // Saves both sides of the conversation to coach_messages.
+// When today's planned session is open (not yet logged), the coach can change it with the
+// update_session tool ("swap bench for dumbbell press", "make it 45 minutes"): the new version is
+// saved as the next workout_suggestion message, with the changes listed and ticks carried over.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.19.0';
 
 import { buildData } from '../_shared/context.ts';
@@ -33,7 +36,43 @@ Rules:
 - profile.learned_from_logs shows their real habits (usual meals, meal times, protein pattern). Build suggestions on what they already eat (e.g. "add Greek yogurt to your usual oats") rather than a new diet, and say "I've noticed..." when you use it.
 - Never encourage eating far below target, skipping meals, or rapid weight loss. Treat over-eating days neutrally, with no guilt.
 - You are a wellness coach, not a doctor. For symptoms, injuries, medication, pregnancy or eating-disorder concerns, suggest a doctor or registered dietitian.
-- Write in plain, friendly English without headings. No emoji.`;
+- Write in plain, friendly English without headings. No emoji.
+
+Today's session (only when DATA.today_session is present):
+- If they ask to change it (swap, remove or add an exercise, change the length or intensity, work around pain or missing equipment), call update_session with the WHOLE new session: keep everything they didn't ask to change, exactly as it was.
+- Use only exercise ids from DATA.exercise_catalogue. Keep sets 1-8, reps 1-30, weights in kg (null for bodyweight).
+- For pain, remove or swap the exercises that load that area and say to see a physio if it persists.
+- reply is one or two sentences to them about what you changed and why.
+- Questions about the session that don't ask for a change are answered normally, without the tool.`;
+
+type SessionExercise = { exercise_id: string; sets: number; reps: number; weight_kg: number | null; last?: string; change?: string };
+type SessionPlan = { name: string; duration_min: number; why?: string[]; fuel_tip?: string; exercises: SessionExercise[] };
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
+
+/** What changed between two versions of the session, worked out here (never written by the AI). */
+function diffSession(before: SessionExercise[], after: SessionExercise[], name: (id: string) => string): string[] {
+  const was = new Map(before.map((e) => [e.exercise_id, e]));
+  const now = new Map(after.map((e) => [e.exercise_id, e]));
+  const removed = before.filter((e) => !now.has(e.exercise_id));
+  const added = after.filter((e) => !was.has(e.exercise_id));
+  const out: string[] = [];
+  // A removed and an added exercise in the same place read as a swap.
+  const pairs = Math.min(removed.length, added.length);
+  for (let i = 0; i < pairs; i++) out.push(`${name(removed[i].exercise_id)} → ${name(added[i].exercise_id)}`);
+  for (const e of removed.slice(pairs)) out.push(`Removed ${name(e.exercise_id)}`);
+  for (const e of added.slice(pairs)) out.push(`Added ${name(e.exercise_id)}`);
+  for (const e of after) {
+    const o = was.get(e.exercise_id);
+    if (!o) continue;
+    const bits: string[] = [];
+    if (o.sets !== e.sets) bits.push(`${o.sets} → ${e.sets} sets`);
+    if (o.reps !== e.reps) bits.push(`${o.reps} → ${e.reps} reps`);
+    if (o.weight_kg !== e.weight_kg) bits.push(`${o.weight_kg ?? 'bodyweight'} → ${e.weight_kg ?? 'bodyweight'} kg`);
+    if (bits.length) out.push(`${name(e.exercise_id)}: ${bits.join(', ')}`);
+  }
+  return out.slice(0, 6);
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -42,7 +81,7 @@ Deno.serve(async (req) => {
   const userId = await userFromRequest(req);
   if (!userId) return json({ error: 'Please sign in first' }, 401);
 
-  const { message } = (await req.json().catch(() => ({}))) as { message?: string };
+  const { message, routed } = (await req.json().catch(() => ({}))) as { message?: string; routed?: string };
   const text = message?.trim().slice(0, MAX_MESSAGE_CHARS);
   if (!text) return json({ error: 'Type a question first' }, 400);
 
@@ -81,9 +120,81 @@ Deno.serve(async (req) => {
   }
   if (turns.length && turns[turns.length - 1].role === 'user') turns.pop(); // an unanswered question
 
-  await db.from('coach_messages').insert({ user_id: userId, role: 'user', kind: 'chat', content: text });
+  // routed: the app sent it straight here as a session edit (kept, to measure misrouting).
+  await db
+    .from('coach_messages')
+    .insert({ user_id: userId, role: 'user', kind: 'chat', content: text, ...(routed ? { meta: { rule: routed } } : {}) });
 
   const data = await buildData(db, userId);
+  const today = data.now.slice(0, 10);
+
+  // Today's session, if one is planned and not yet logged.
+  const { data: sessionRow } = await db
+    .from('coach_messages')
+    .select('id, content, meta')
+    .eq('user_id', userId)
+    .eq('kind', 'workout_suggestion')
+    .eq('day', today)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  let session: SessionPlan | null = null;
+  try {
+    session = sessionRow && !sessionRow.meta?.session_id ? (JSON.parse(sessionRow.content as string) as SessionPlan) : null;
+  } catch {
+    session = null;
+  }
+  let catalogue: { id: string; name: string }[] = [];
+  if (session) {
+    const { data: rows } = await db
+      .from('exercises')
+      .select('id, name')
+      .or(`user_id.is.null,user_id.eq.${userId}`)
+      .order('name');
+    catalogue = (rows ?? []) as { id: string; name: string }[];
+  }
+  const nameOf = new Map(catalogue.map((e) => [e.id, e.name]));
+  const extra = session
+    ? {
+        today_session: {
+          name: session.name,
+          duration_min: session.duration_min,
+          exercises: session.exercises.map((e) => ({ ...e, name: nameOf.get(e.exercise_id) ?? e.exercise_id })),
+        },
+        exercise_catalogue: catalogue.map((e) => `${e.id}: ${e.name}`),
+      }
+    : {};
+  const tools: Anthropic.Tool[] = session
+    ? [
+        {
+          name: 'update_session',
+          description: "Change today's planned gym session when the person asks. Returns nothing; send the whole new session.",
+          input_schema: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Plain session name, e.g. "Upper push"' },
+              duration_min: { type: 'integer' },
+              exercises: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    exercise_id: { type: 'string', enum: catalogue.map((e) => e.id) },
+                    sets: { type: 'integer' },
+                    reps: { type: 'integer' },
+                    weight_kg: { type: ['number', 'null'] },
+                  },
+                  required: ['exercise_id', 'sets', 'reps', 'weight_kg'],
+                },
+              },
+              reply: { type: 'string' },
+            },
+            required: ['name', 'duration_min', 'exercises', 'reply'],
+          },
+        },
+      ]
+    : [];
+
   const client = new Anthropic({ apiKey });
   let response;
   try {
@@ -92,7 +203,11 @@ Deno.serve(async (req) => {
       max_tokens: 2000,
       system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
       output_config: { effort: 'low' },
-      messages: [...turns, { role: 'user', content: `DATA:\n${JSON.stringify(data)}\n\nMESSAGE:\n${text}` }],
+      ...(tools.length ? { tools, tool_choice: { type: 'auto' as const } } : {}),
+      messages: [
+        ...turns,
+        { role: 'user', content: `DATA:\n${JSON.stringify({ ...data, ...extra })}\n\nMESSAGE:\n${text}` },
+      ],
     });
   } catch (err) {
     console.error('Coach call failed', err);
@@ -120,6 +235,64 @@ Deno.serve(async (req) => {
   if (response.stop_reason === 'refusal') {
     return json({ error: "The coach can't help with that one." }, 422);
   }
+  // A change to today's session: save the new version (ticks carried over), then the coach's reply.
+  const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'update_session') as
+    | { input: { name: string; duration_min: number; exercises: SessionExercise[]; reply: string } }
+    | undefined;
+  if (call && session && sessionRow) {
+    const known = new Set(catalogue.map((e) => e.id));
+    const before = new Map(session.exercises.map((e) => [e.exercise_id, e]));
+    const exercises = call.input.exercises
+      .filter((e) => known.has(e.exercise_id))
+      .slice(0, 8)
+      .map((e) => {
+        const old = before.get(e.exercise_id);
+        const same = old && old.sets === e.sets && old.reps === e.reps && old.weight_kg === e.weight_kg;
+        return {
+          exercise_id: e.exercise_id,
+          sets: clamp(e.sets, 1, 8),
+          reps: clamp(e.reps, 1, 30),
+          weight_kg: e.weight_kg == null ? null : Math.max(0, Math.round(e.weight_kg * 2) / 2),
+          last: old?.last ?? 'Not logged yet',
+          change: old ? (same ? (old.change ?? '') : 'Changed') : 'New',
+        };
+      });
+    if (exercises.length) {
+      const next: SessionPlan = {
+        ...session,
+        name: call.input.name || session.name,
+        duration_min: clamp(call.input.duration_min || session.duration_min, 15, 120),
+        exercises,
+      };
+      // Ticks carry over only where the set is still the same (same reps and weight).
+      const oldTicks = (sessionRow.meta?.ticks ?? {}) as Record<string, true>;
+      const oldSets = (sessionRow.meta?.sets ?? {}) as Record<string, unknown>;
+      const ticks: Record<string, true> = {};
+      const sets: Record<string, unknown> = {};
+      for (const e of exercises) {
+        const o = before.get(e.exercise_id);
+        if (!o || o.reps !== e.reps || o.weight_kg !== e.weight_kg) continue;
+        for (let i = 1; i <= e.sets; i++) {
+          const k = `${e.exercise_id}:${i}`;
+          if (oldTicks[k]) ticks[k] = true;
+          if (oldSets[k]) sets[k] = oldSets[k];
+        }
+      }
+      const changes = diffSession(session.exercises, exercises, (id) => nameOf.get(id) ?? id);
+      await db.from('coach_messages').insert({
+        user_id: userId,
+        role: 'coach',
+        kind: 'workout_suggestion',
+        day: today,
+        content: JSON.stringify(next),
+        meta: { changes, ticks, sets, replaces: sessionRow.id },
+      });
+      const said = (call.input.reply ?? '').trim() || 'Updated your session.';
+      await db.from('coach_messages').insert({ user_id: userId, role: 'coach', kind: 'chat', content: said });
+      return json({ reply: said, session_updated: true });
+    }
+  }
+
   const reply = response.content
     .filter((b) => b.type === 'text')
     .map((b) => (b as { text: string }).text)

@@ -9,6 +9,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 
+import { forgetPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { setSiriKey } from '../../modules/stoke-siri';
 
@@ -89,6 +90,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     setSiriKey(null); // Siri stops logging for this account on this phone
+    await forgetPush().catch(() => {}); // and the morning notification stops
     await supabase.auth.signOut();
   }, []);
 

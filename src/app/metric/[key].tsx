@@ -167,6 +167,9 @@ export default function MetricScreen() {
               average={avg}
               averageLabel={avg != null ? def.format(avg) : null}
               color={def.color}
+              days={shown.map((d) => d.day)}
+              format={(v) => `${def.format(v)}${def.unit ? ` ${def.unit.trim()}` : ''}`}
+              title={`${def.title}, last ${shown.length} days`}
               labels={[
                 short(shown[0].day),
                 short(shown[Math.floor(shown.length / 2)].day),

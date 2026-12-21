@@ -1,6 +1,6 @@
 // Today: food first, and every number opens its own screen.
-//   Fuel hero (kcal left + macros) → tiles: Protein, Training, Readiness, Sleep → coach line
-//   → Meals and "What should I eat next?" → My numbers (Apple Health against your average).
+//   Fuel tally (kcal left + macros) → one ruled list: this morning's plan (yesterday under it),
+//   energy, training, recovery and sleep, "What should I eat next?" → Meals → My numbers.
 // Explanations live one level down, on the metric screens, never here.
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -23,7 +23,7 @@ import { ChalkTally } from '@/components/chalk-tally';
 import { MetricRow, Panel, ScreenFade, SectionHeader } from '@/components/metrics';
 import { Bar } from '@/components/ui';
 import { dayLabel, fmt } from '@/data/sample-day';
-import { getBrief, type MorningPlan } from '@/lib/briefs';
+import { getMorning, type DaySummary, type MorningPlan } from '@/lib/briefs';
 import { DEMO, demoHistory, demoLatest, demoMeals } from '@/lib/demo';
 import { addDays } from '@/lib/progress';
 import { useDataSource } from '@/lib/source';
@@ -46,7 +46,8 @@ import { useHabitRefresh } from '@/lib/use-habits';
 import { localToday, useWhoop } from '@/lib/whoop';
 import { colors, numbers, overline, radius, screenTitle, space, words } from '@/theme/tokens';
 
-const NUMBER_ROWS: MetricKey[] = ['hrv', 'rhr', 'steps', 'burn'];
+// Today's burn is in the energy rows at the top and yesterday's final one in the Yesterday brief.
+const NUMBER_ROWS: MetricKey[] = ['hrv', 'rhr', 'steps'];
 
 const hmm = (m: number) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
@@ -187,7 +188,6 @@ function EnergyRows({
   target,
   restingPerDay,
   done,
-  yesterday,
   goal,
 }: {
   eaten: number;
@@ -196,13 +196,11 @@ function EnergyRows({
   restingPerDay: number;
   /** The day is over (an earlier day, or after 8pm): show the real balance. */
   done: boolean;
-  yesterday: { kcal: number; kcalBurned: number | null; logged: boolean } | null;
   goal: string | null;
 }) {
   const now = new Date();
   const dayLeft = (24 - now.getHours() - now.getMinutes() / 60) / 24;
   const balance = done ? balanceOf(eaten, burned) : onPace({ burnedSoFar: burned, restingPerDay, dayLeft, target });
-  const before = yesterday?.logged ? balanceOf(yesterday.kcal, yesterday.kcalBurned) : null;
   if (!burned) return null;
   const matches = (b: Balance) =>
     (goal === 'lose_fat' && b.word === 'deficit') || (goal === 'build_muscle' && b.word === 'surplus');
@@ -230,16 +228,15 @@ function EnergyRows({
           {value ? <Text style={[numbers, styles.ruleValue, { color }]}>{value}</Text> : null}
         </View>
       ))}
-      {before ? (
-        <View style={styles.rule}>
-          <Text style={[words(500), styles.ruleLabel]}>Yesterday</Text>
-          <Text style={[words(500), styles.ruleLabel]}>
-            {before.word === 'even' ? 'about even' : `${fmt(before.kcal)} kcal ${before.word}`}
-          </Text>
-        </View>
-      ) : null}
     </Pressable>
   );
+}
+
+/** Yesterday in one quiet line under today's plan: what was eaten against the target. */
+function yesterdayLine(s: DaySummary | null): string | undefined {
+  if (!s) return undefined;
+  if (!s.logged) return 'Yesterday nothing logged';
+  return `Yesterday ${fmt(s.eaten_kcal)}${s.target_kcal ? ` of ${fmt(s.target_kcal)}` : ''} kcal`;
 }
 
 /** One ruled row on the board: a label (and detail) on the left, a value on the right, a chevron when it opens. */
@@ -357,6 +354,10 @@ export default function TodayScreen() {
   const today = addDays(realToday, -back);
   const isToday = back === 0;
   const [tick, setTick] = useState(0);
+  const apple = useHealth();
+  const source = useDataSource();
+  // Apple Health data reaches the server only when the app syncs, so the briefs wait for this open's sync.
+  const synced = source !== 'apple' || !apple.connected || apple.lastSyncedAt != null;
   // Coming back to the app (say the next morning) redraws it for the new day.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && setTick((t) => t + 1));
@@ -366,6 +367,7 @@ export default function TodayScreen() {
   const [meals, setMeals] = useState<Meal[] | null>(null);
   const [streak, setStreak] = useState(0);
   const [plan, setPlan] = useState<MorningPlan | null>(null);
+  const [summary, setSummary] = useState<DaySummary | null>(null);
   const [history, setHistory] = useState<MetricDay[]>([]);
   const hour = new Date().getHours();
   // Reload history only when the targets actually change, not on every new object.
@@ -397,21 +399,23 @@ export default function TodayScreen() {
         .then((h) => active && setHistory(h))
         .catch(() => {});
       // The morning plan is written once a day (from 4am) and reused after that.
-      if (isToday && new Date().getHours() >= 4) {
-        getBrief('morning_plan')
-          .then((p) => active && setPlan(p.day === today ? p : null))
+      if (isToday && synced && new Date().getHours() >= 4) {
+        getMorning(source === 'apple')
+          .then((m) => {
+            if (!active) return;
+            setPlan(m.plan.day === today ? m.plan : null);
+            setSummary(m.summary);
+          })
           .catch(() => {});
       }
       return () => {
         active = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [today, baseKey, tick]),
+    }, [today, baseKey, tick, synced]),
   );
   const { status, latest: realLatest, loading, sync: syncWhoop } = useWhoop();
-  const apple = useHealth();
   const latest = DEMO ? demoLatest(today) : realLatest;
-  const source = useDataSource();
   const whoopConnected = source === 'whoop' && !!status?.connected;
   const healthOn = DEMO || (source === 'apple' ? apple.connected : whoopConnected);
   // Only the chosen source's days count.
@@ -442,7 +446,6 @@ export default function TodayScreen() {
   };
 
   const todayRow = history.find((d) => d.day === today) ?? null;
-  const yesterdayRow = history.find((d) => d.day === addDays(today, -1)) ?? null;
   const lastWeek = history.filter((d) => d.day >= rangeStart(today, 7));
   const readiness = healthToday?.recovery_pct ?? null;
   const hrvDays = lastWeek.filter((d) => d.hrv != null).length;
@@ -524,9 +527,8 @@ export default function TodayScreen() {
 
   const rows = NUMBER_ROWS.map((k) => {
     const def = metricFor(k, source);
-    // Burned is only complete for past days; everything else is today's value.
     const lastWithValue = [...history].reverse().find((d) => def.value(d) != null);
-    const current = k === 'burn' ? lastWithValue : todayRow;
+    const current = todayRow;
     const value = current ? def.value(current) : null;
     const avg = average(def, history, current?.day);
     return { def, value, avg, any: !!lastWithValue };
@@ -624,6 +626,10 @@ export default function TodayScreen() {
 
         {/* Everything else: one ruled list on the board */}
         <View style={styles.list}>
+          {/* This morning's plan first, yesterday quietly under it; both open in the Coach chat. */}
+          {plan && isToday ? (
+            <RuledRow label={plan.headline} detail={yesterdayLine(summary)} href="/coach?brief=1" />
+          ) : null}
           {target && healthOn ? (
             <EnergyRows
               eaten={eaten.kcal}
@@ -631,7 +637,6 @@ export default function TodayScreen() {
               target={target.kcal}
               restingPerDay={restingPerDay}
               done={!isToday || hour >= 20}
-              yesterday={isToday ? yesterdayRow : null}
               goal={profile?.goal ?? null}
             />
           ) : null}
@@ -673,7 +678,6 @@ export default function TodayScreen() {
               href="/coach?ask=next"
             />
           ) : null}
-          {plan && isToday ? <RuledRow label="Today's plan" detail={plan.headline} href="/coach" /> : null}
           {isToday && hour >= 17 && (meals?.length ?? 0) > 0 ? (
             <RuledRow label="Review your day" href="/review" />
           ) : null}
@@ -728,7 +732,7 @@ export default function TodayScreen() {
                 <MetricRow
                   key={def.key}
                   icon={def.icon}
-                  title={def.key === 'burn' ? 'Burned yesterday' : def.title}
+                  title={def.title}
                   last={i === rows.length - 1}
                   value={value != null ? def.format(value) : '–'}
                   unit={value != null ? def.unit : undefined}

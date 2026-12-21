@@ -1,216 +1,50 @@
-// Train: muscle load map, strength progress per muscle group, the suggested session,
-// and your logged workouts.
+// Train: the muscle load body, then the chosen muscle's (or group's) load over four weeks with its
+// exercises one tap away, today's session (planned in the Coach chat) and past workouts by day.
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Body3D, type BodyView } from '@/components/body3d';
 import { LOAD_COLORS, loadColor, MUSCLE_SHAPES } from '@/components/body3d/model';
 import { GROUPS, type Group } from '@/components/muscle-map';
 import { Icon } from '@/components/icon';
-import { Overline } from '@/components/ui';
+import { LineChart } from '@/components/line-chart';
 import { GROUPS as MUSCLE_GROUPS, muscleDef, type GroupKey } from '@/lib/muscles';
 import {
-  exercisesThatBuild,
-  groupStats,
-  hoursUntilFresh,
   latestPlan,
   muscleLoadHistory,
-  recentExercisesFor,
-  setTarget,
-  weeklySets,
   type Exercise,
   type Plan,
   type Session,
 } from '@/lib/training';
 import { useProfile } from '@/lib/profile';
 import { useTraining } from '@/lib/use-training';
-import { colors, numbers, words, screenTitle } from '@/theme/tokens';
-
-function status(load: number) {
-  if (load >= 65) return { text: 'Still loaded: rest it 1 to 2 more days', color: colors.low };
-  if (load >= 35) return { text: 'Working: light work is fine', color: colors.carbs };
-  return { text: 'Fresh: ready to train', color: colors.good };
-}
-
-const fmtKg = (n: number) => `${Math.round(n).toLocaleString('en-US')} kg`;
-const pct = (n: number | null) => (n == null ? null : `${n >= 0 ? '+' : ''}${n}%`);
+import { colors, words, screenTitle } from '@/theme/tokens';
 
 const groupOf = (m: string | null): Group => GROUPS.find((g) => m && g.muscles.includes(m))?.key ?? 'back';
 
-/** A muscle's load index day by day, with the "working" (35) and "loaded" (65) lines. */
-function LoadChart({ series }: { series: { day: string; load: number }[] }) {
-  const W = 326;
-  const H = 110;
-  const x = (i: number) => 8 + (i * (W - 16)) / Math.max(1, series.length - 1);
-  const y = (v: number) => H - 8 - (v / 100) * (H - 16);
-  const last = series[series.length - 1];
-  const first = series[0];
-  const label = (d: string) =>
-    new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return (
-    <View style={{ gap: 4 }}>
-      <Svg
-        width="100%"
-        height={H}
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        accessibilityLabel={`Load over ${series.length} days, now ${last?.load ?? 0}`}>
-        <Line x1={8} x2={W - 8} y1={y(65)} y2={y(65)} stroke={colors.low} strokeDasharray="4 4" strokeWidth={1} />
-        <Line x1={8} x2={W - 8} y1={y(35)} y2={y(35)} stroke={colors.middling} strokeDasharray="4 4" strokeWidth={1} />
-        <Polyline
-          points={series.map((p, i) => `${x(i).toFixed(1)},${y(p.load).toFixed(1)}`).join(' ')}
-          fill="none"
-          stroke={colors.fuel}
-          strokeWidth={2.2}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {last ? <Circle cx={x(series.length - 1)} cy={y(last.load)} r={4} fill={loadColor(last.load)} /> : null}
-      </Svg>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={[words(400), styles.small]}>{first ? label(first.day) : ''}</Text>
-        <Text style={[words(400), styles.small]}>Dashed lines: working 35, loaded 65</Text>
-        <Text style={[words(400), styles.small]}>Today</Text>
-      </View>
-    </View>
-  );
+/** A muscle group's load per day: the most loaded of its muscles that day. */
+function groupLoad(
+  muscles: string[],
+  sessions: Session[],
+  byId: Map<string, Exercise>,
+  weight: number | null,
+): { day: string; load: number }[] {
+  const series = muscles.map((m) => muscleLoadHistory(m, sessions, byId, weight, 28));
+  return (series[0] ?? []).map((p, i) => ({ day: p.day, load: Math.max(...series.map((x) => x[i]?.load ?? 0)) }));
 }
 
-function MuscleCard({
-  muscle,
-  load,
-  sessions,
-  byId,
-  catalogue,
-  weight,
-  recovery,
-}: {
-  catalogue: Exercise[];
-  muscle: string;
-  load: Record<string, number>;
-  sessions: Session[];
-  byId: Map<string, Exercise>;
-  weight: number | null;
-  recovery: number | null;
-}) {
-  const shape = MUSCLE_SHAPES.find((m) => m.id === muscle);
-  if (!shape) return null;
-  const idx = load[muscle] ?? 0;
-  const st = status(idx);
-  const series = muscleLoadHistory(muscle, sessions, byId, weight, 28);
-  const stats = groupStats([muscle], sessions, byId, load, weight);
-  const exercises = recentExercisesFor(muscle, sessions, byId);
-  const hours = hoursUntilFresh(idx, recovery);
-  const sets = weeklySets(muscle, sessions, byId);
-  const [lo, hi] = setTarget(muscle);
-  const builders = exercisesThatBuild(muscle, catalogue).slice(0, 4);
-  const setsColor = sets >= lo ? colors.fuel : sets > 0 ? colors.carbs : colors.muted;
-  const fresh =
-    hours <= 0
-      ? 'Ready to train'
-      : hours < 24
-        ? `Fresh in about ${Math.ceil(hours)} h`
-        : `Fresh in about ${(hours / 24).toFixed(1)} days`;
-  return (
-    <View style={[styles.card, { gap: 12, paddingVertical: 14 }]}>
-      <View style={styles.rowBetween}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[words(600), { fontSize: 17, color: colors.text }]}>{shape.label}</Text>
-          <Text style={[words(400), styles.small]}>{muscleDef(muscle)?.note}</Text>
-          <Text style={[words(400), { fontSize: 12, color: st.color }]}>{st.text}</Text>
-          {hours > 0 ? <Text style={[words(400), styles.small]}>{fresh}</Text> : null}
-        </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={[numbers, { fontSize: 30, lineHeight: 32, color: st.color }]}>{idx}</Text>
-          <Text style={[words(400), styles.small]}>Load index</Text>
-        </View>
-      </View>
-      <View style={{ gap: 6 }}>
-        <Text style={[words(600), { fontSize: 13, color: colors.text }]}>Load, last 4 weeks</Text>
-        <LoadChart series={series} />
-      </View>
-      <View style={{ gap: 6 }}>
-        <View style={[styles.rowBetween, { alignItems: 'baseline' }]}>
-          <Text style={[words(600), { fontSize: 13, color: colors.text }]}>Hard sets this week</Text>
-          <Text style={[numbers, { fontSize: 18, color: setsColor }]}>
-            {sets}
-            <Text style={[words(400), { fontSize: 12, color: colors.muted }]}>
-              {' '}
-              / {lo}–{hi} for growth
-            </Text>
-          </Text>
-        </View>
-        <View style={styles.rankTrack}>
-          <View
-            style={[styles.rankFill, { width: `${Math.min(100, (sets / hi) * 100)}%`, backgroundColor: setsColor }]}
-          />
-        </View>
-        <Text style={[words(400), styles.small]}>
-          {sets >= hi
-            ? 'At the top of the usual range: more sets now mostly add fatigue.'
-            : sets >= lo
-              ? 'In the usual growth range for this muscle.'
-              : `Below the usual range. Main-muscle sets count 1, helper sets count half.`}
-        </Text>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={styles.tile}>
-          <Text style={[words(400), styles.small]}>Weekly volume</Text>
-          <Text style={[numbers, styles.tileValue]}>{fmtKg(stats.weeklyVolume)}</Text>
-          <Text style={[words(400), { fontSize: 11, color: colors.fuel }]}>
-            {pct(stats.volumeChangePct) ? `${pct(stats.volumeChangePct)} vs 4 weeks ago` : 'No comparison yet'}
-          </Text>
-        </View>
-        <View style={styles.tile}>
-          <Text style={[words(400), styles.small]} numberOfLines={1}>
-            {stats.lift ? `${stats.lift.name}, best` : 'Best lift'}
-          </Text>
-          <Text style={[numbers, styles.tileValue]}>{stats.lift ? fmtKg(stats.lift.best) : '–'}</Text>
-          <Text style={[words(400), { fontSize: 11, color: colors.fuel }]}>
-            {stats.lift
-              ? pct(stats.lift.changePct)
-                ? `${pct(stats.lift.changePct)} in 8 weeks`
-                : 'Trend shows after 2 weeks'
-              : 'Log it to track it'}
-          </Text>
-        </View>
-      </View>
-      <View style={{ gap: 4 }}>
-        <Text style={[words(600), { fontSize: 13, color: colors.text }]}>Best exercises for it</Text>
-        <Text style={[words(400), { fontSize: 13, color: colors.soft }]}>
-          {builders.length
-            ? builders.map((e) => e.name).join(', ')
-            : 'No exercise in the list targets it directly yet.'}
-        </Text>
-      </View>
-      <View style={{ gap: 4 }}>
-        <Text style={[words(600), { fontSize: 13, color: colors.text }]}>Worked by, last 2 weeks</Text>
-        {exercises.length ? (
-          exercises.slice(0, 5).map((e) => (
-            <Text key={e.name} style={[words(400), { fontSize: 13, color: colors.soft }]}>
-              {e.name}, {e.sets} {e.sets === 1 ? 'set' : 'sets'}
-              {e.primary ? '' : ' (helper muscle, counts half)'}
-            </Text>
-          ))
-        ) : (
-          <Text style={[words(400), styles.small]}>Nothing logged for this muscle in the last 2 weeks.</Text>
-        )}
-      </View>
-    </View>
-  );
-}
+const dayWords = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
 export default function TrainScreen() {
   const insets = useSafeAreaInsets();
-  const { byId, exercises: catalogue, sessions, load, loaded, error, weight, recovery, reload } = useTraining();
+  const { byId, sessions, load, loaded, error, weight, reload } = useTraining();
   const [muscle, setMuscle] = useState<string | null>(null);
   const [group, setGroup] = useState<GroupKey>('chest');
   const [view, setView] = useState<BodyView>('load');
   const { profile } = useProfile();
-  const [openedAt] = useState(() => Date.now());
   // The body zooms to whatever was picked last: one muscle, or a whole group from the chips.
   const [focusGroup, setFocusGroup] = useState<GroupKey | null>(null);
   const selectMuscle = (id: string | null) => {
@@ -225,6 +59,27 @@ export default function TrainScreen() {
     setFocusGroup(g);
   };
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [openedAt] = useState(() => Date.now());
+  const groupName = MUSCLE_GROUPS.find((g) => g.key === group)?.label ?? 'Muscle';
+  const chartName = (muscle ? MUSCLE_SHAPES.find((m) => m.id === muscle)?.label : null) ?? groupName;
+  // Sessions in the chart's four weeks that worked this muscle (or group); under two, there's no trend.
+  const worked = muscle ? [muscle] : MUSCLE_SHAPES.filter((m) => muscleDef(m.id)?.group === group).map((m) => m.id);
+  const trainedIt = sessions.filter(
+    (s) =>
+      openedAt - Date.parse(s.started_at) < 28 * 86_400_000 &&
+      s.gym_sets.some((x) => {
+        const e = byId.get(x.exercise_id);
+        return !!e && [...e.primary_muscles, ...e.secondary_muscles].some((m) => worked.includes(m));
+      }),
+  ).length;
+  const series = muscle
+    ? muscleLoadHistory(muscle, sessions, byId, weight, 28)
+    : groupLoad(
+        MUSCLE_SHAPES.filter((m) => muscleDef(m.id)?.group === group).map((m) => m.id),
+        sessions,
+        byId,
+        weight,
+      );
 
   useFocusEffect(
     useCallback(() => {
@@ -235,23 +90,6 @@ export default function TrainScreen() {
       };
     }, []),
   );
-
-  const ranked = MUSCLE_SHAPES.map((m) => ({ id: m.id, label: m.label, load: load[m.id] ?? 0 })).sort(
-    (a, b) => b.load - a.load,
-  );
-  // Trainer check: big muscles under 10 hard sets this week, once there's recent training.
-  const trainedRecently = sessions.some((s) => openedAt - Date.parse(s.started_at) < 14 * 86_400_000);
-  const behind = trainedRecently
-    ? MUSCLE_SHAPES.map((m) => ({
-        id: m.id,
-        label: m.label,
-        sets: weeklySets(m.id, sessions, byId),
-        lo: setTarget(m.id)[0],
-      }))
-        .filter((m) => m.lo >= 10 && m.sets < m.lo)
-        .sort((a, b) => a.sets - b.sets)
-        .slice(0, 5)
-    : [];
 
   return (
     <ScrollView
@@ -264,7 +102,7 @@ export default function TrainScreen() {
         </Text>
       </View>
 
-      <Link href="/plan" asChild>
+      <Link href="/coach?session=1" asChild>
         <Pressable style={styles.banner} accessibilityRole="button">
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[words(600), { fontSize: 15, color: colors.text }]}>
@@ -361,92 +199,64 @@ export default function TrainScreen() {
         })}
       </View>
 
-      {muscle ? (
-        <MuscleCard
-          muscle={muscle}
-          load={load}
-          sessions={sessions}
-          byId={byId}
-          catalogue={catalogue}
-          weight={weight}
-          recovery={recovery}
-        />
-      ) : (
-        <View style={[styles.card, { gap: 10, paddingVertical: 14 }]}>
-          <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Most loaded right now</Text>
-          {ranked
-            .filter((m) => m.load > 0)
-            .slice(0, 4)
-            .map((m) => (
-              <Pressable key={m.id} onPress={() => setMuscle(m.id)} style={styles.rankRow} accessibilityRole="button">
-                <Text style={[words(500), { flex: 1, fontSize: 14, color: colors.text }]}>{m.label}</Text>
-                <View style={styles.rankTrack}>
-                  <View
-                    style={[styles.rankFill, { width: `${Math.max(2, m.load)}%`, backgroundColor: loadColor(m.load) }]}
-                  />
-                </View>
-                <Text style={[numbers, { width: 30, textAlign: 'right', fontSize: 16, color: colors.text }]}>
-                  {m.load}
-                </Text>
-              </Pressable>
-            ))}
-          {behind.length ? (
-            <View style={{ gap: 4, marginTop: 4 }}>
-              <Text style={[words(600), { fontSize: 13, color: colors.text }]}>
-                Behind this week (under 10 hard sets)
-              </Text>
-              {behind.map((m) => (
-                <Pressable key={m.id} onPress={() => selectMuscle(m.id)} accessibilityRole="button">
-                  <Text style={[words(400), { fontSize: 13, color: colors.soft }]}>
-                    {m.label}, {m.sets} {m.sets === 1 ? 'set' : 'sets'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          {!ranked.some((m) => m.load > 0) ? (
-            <Text style={[words(400), styles.empty]}>
-              Everything is fresh. Log a workout and the body lights up where you trained.
-            </Text>
-          ) : null}
-        </View>
-      )}
-
+      {/* The chosen muscle (or the whole group): its load over four weeks, then its exercises */}
+      <View style={styles.section}>
+        <Text style={[words(600), { fontSize: 15, color: colors.text }]}>{chartName} load, 4 weeks</Text>
+        {trainedIt >= 2 ? (
+          <LineChart
+            points={series.map((p) => ({ day: p.day, value: p.load }))}
+            format={(v) => `${Math.round(v)}`}
+            title={`${chartName} load, last 4 weeks`}
+            min={0}
+            max={100}
+            guides={[
+              { value: 35, color: colors.middling, label: 'Working' },
+              { value: 65, color: colors.low, label: 'Loaded' },
+            ]}
+            color={colors.load}
+          />
+        ) : (
+          <Text style={[words(400), styles.empty]}>Train {chartName.toLowerCase()} to see load here.</Text>
+        )}
+      </View>
+      <Link href={{ pathname: '/muscle/[group]', params: { group } }} asChild>
+        <Pressable style={styles.banner} accessibilityRole="button">
+          <Text style={[words(600), { flex: 1, fontSize: 15, color: colors.text }]}>
+            See {groupName.toLowerCase()} workouts
+          </Text>
+          <Icon name="chevron" size={15} color={colors.yellow} strokeWidth={2.4} />
+        </Pressable>
+      </Link>
       <Pressable
-        style={styles.cta}
+        style={[styles.banner, { borderTopWidth: 0 }]}
         onPress={() => router.push({ pathname: '/workout/[id]', params: { id: 'new' } })}
         accessibilityRole="button">
-        <Text style={[words(700), { fontSize: 16, color: colors.ink }]}>Log a workout</Text>
+        <Text style={[words(600), { flex: 1, fontSize: 15, color: colors.text }]}>Log a workout</Text>
+        <Icon name="chevron" size={15} color={colors.yellow} strokeWidth={2.4} />
       </Pressable>
 
-      <View style={{ gap: 2 }}>
-        <Overline>Recent workouts</Overline>
+      <View>
+        <Text style={[words(600), { fontSize: 15, color: colors.text, paddingBottom: 8 }]}>Past workouts</Text>
         {!loaded && !error ? <ActivityIndicator color={colors.fuel} style={{ marginTop: 12 }} /> : null}
-        {error ? <Text style={[words(400), styles.small, { color: colors.recoveryMid }]}>{error}</Text> : null}
-        {loaded && !sessions.length ? (
-          <Text style={[words(400), styles.empty]}>
-            No workouts logged yet. Log one and your muscle map and strength progress fill in from it.
-          </Text>
-        ) : null}
-        {sessions.slice(0, 8).map((s, i) => {
+        {error ? <Text style={[words(400), styles.small, { color: colors.low }]}>{error}</Text> : null}
+        {loaded && !sessions.length ? <Text style={[words(400), styles.empty]}>Nothing logged yet.</Text> : null}
+        {sessions.slice(0, 14).map((s) => {
           const names = [...new Set(s.gym_sets.map((x) => byId.get(x.exercise_id)?.name ?? x.exercise_id))];
           return (
             <Pressable
               key={s.id}
               onPress={() => router.push({ pathname: '/workout/[id]', params: { id: s.id } })}
-              style={({ pressed }) => [styles.session, i > 0 && styles.divider, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [styles.session, pressed && { opacity: 0.7 }]}
               accessibilityRole="button">
+              <Text style={[words(500), { width: 92, fontSize: 14, color: colors.muted }]}>
+                {dayWords(s.started_at)}
+              </Text>
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[words(500), { fontSize: 14, color: colors.text }]} numberOfLines={1}>
+                <Text style={[words(500), { fontSize: 15, color: colors.text }]} numberOfLines={1}>
                   {s.name || names.slice(0, 2).join(', ') || 'Workout'}
                 </Text>
                 <Text style={[words(400), styles.small]} numberOfLines={1}>
-                  {new Date(s.started_at).toLocaleDateString('en-GB', {
-                    weekday: 'short',
-                    day: 'numeric',
-                    month: 'short',
-                  })}
-                  , {s.gym_sets.length} sets, {names.length} {names.length === 1 ? 'exercise' : 'exercises'}
+                  {s.gym_sets.length} sets, {names.length} {names.length === 1 ? 'exercise' : 'exercises'}
                 </Text>
               </View>
               <Icon name="chevron" size={15} color={colors.muted} strokeWidth={2.4} />
@@ -454,16 +264,12 @@ export default function TrainScreen() {
           );
         })}
       </View>
-
-      <Text style={[words(400), styles.note]}>
-        The load index is an estimate from the sets you log: primary muscles count fully, secondary at half, fading over
-        3 to 4 days (faster when your readiness is high).
-      </Text>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  section: { gap: 8, paddingTop: 4 },
   page: { paddingHorizontal: 20, paddingBottom: 120, gap: 12 },
   title: { fontSize: 24, letterSpacing: -0.3, color: colors.text },
   // Plan session: a ruled row on the board with a yellow chevron.
@@ -543,7 +349,6 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   tileValue: { fontSize: 19, color: colors.text },
-  cta: { height: 50, borderRadius: 14, backgroundColor: colors.fuel, alignItems: 'center', justifyContent: 'center' },
   empty: { fontSize: 13, lineHeight: 19, color: colors.muted, paddingVertical: 8 },
   session: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   divider: { borderTopWidth: 1, borderTopColor: colors.hairline },

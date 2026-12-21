@@ -78,12 +78,18 @@ export function ChalkTally({
         </Text>
       </View>
       <Svg width="100%" height={52} viewBox="0 0 264 72" preserveAspectRatio="xMinYMid meet">
-        {Array.from({ length: STROKES }, (_, i) => (
+        {/* Faint strokes first, so a chalked one is never crossed out by a faint diagonal. */}
+        {Array.from({ length: STROKES }, (_, i) =>
+          i >= shown ? (
+            <Path key={i} d={strokePath(i)} stroke={colors.frame} strokeWidth={6} strokeLinecap="round" fill="none" />
+          ) : null,
+        )}
+        {Array.from({ length: shown }, (_, i) => (
           <Path
-            key={i}
+            key={`on${i}`}
             d={strokePath(i)}
-            stroke={i < shown ? colors.yellow : colors.frame}
-            strokeWidth={i < shown ? 7 : 6}
+            stroke={colors.yellow}
+            strokeWidth={7}
             strokeLinecap="round"
             fill="none"
           />

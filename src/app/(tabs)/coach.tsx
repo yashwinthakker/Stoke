@@ -3,6 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,10 +16,26 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
-import type { DayReview, MorningPlan } from '@/lib/briefs';
+import { getMorning, type DayReview, type DaySummary, type MorningPlan } from '@/lib/briefs';
+import { pushAllowed, registerPush } from '@/lib/push';
+import { SessionCard, type SessionMeta } from '@/components/session-card';
+import {
+  isDoneMessage,
+  isSessionEdit,
+  namesSessionExercise,
+  parseSetEdit,
+  setsFromTicks,
+  toggleTick,
+} from '@/lib/session-chat';
+import { flushTicks, pendingTicks, saveTick } from '@/lib/tick-queue';
+import { historySummary, saveSession, suggestWorkout, type Plan } from '@/lib/training';
+import { useTraining } from '@/lib/use-training';
 import { joinAnswer, logAnything, newLogId, undoLog } from '@/lib/log-anything';
 import { listen, speechAvailable, type Listening } from '@/lib/speech';
 import { useProfile } from '@/lib/profile';
+import { localToday } from '@/lib/whoop';
+import { useHealth } from '@/lib/health';
+import { useDataSource } from '@/lib/source';
 import { supabase } from '@/lib/supabase';
 import { fmt } from '@/data/sample-day';
 import { colors, numbers, words, screenTitle } from '@/theme/tokens';
@@ -27,17 +44,20 @@ import { Overline } from '@/components/ui';
 type Message = {
   id: string;
   role: 'user' | 'coach';
-  kind: 'chat' | 'morning_plan' | 'day_review';
+  kind: 'chat' | 'morning_plan' | 'day_review' | 'day_summary' | 'workout_suggestion';
   content: string;
   created_at: string;
+  day?: string | null;
   /** Set on a log's confirmation: what it saved, so it can be opened or undone. */
-  meta?: {
-    log_id?: string;
-    meal_ids?: string[];
-    session_id?: string | null;
-    added?: string[];
-    undone?: boolean;
-  } | null;
+  meta?:
+    | ({
+        log_id?: string;
+        meal_ids?: string[];
+        session_id?: string | null;
+        added?: string[];
+        undone?: boolean;
+      } & SessionMeta)
+    | null;
 };
 
 /** A question waiting for an answer ("did chest" → which exercises?), and when it was asked. */
@@ -123,25 +143,58 @@ function Figure({ label, value, color = colors.text }: { label: string; value: s
   );
 }
 
+/** Hours and minutes, e.g. 7:12. */
+const hm = (min: number) => `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')}`;
+
+/** Yesterday, finished: the figures in chalk, then what went well and the one thing to fix today. */
+function SummaryCard({ summary }: { summary: DaySummary | null }) {
+  if (!summary) return null;
+  const s = summary;
+  return (
+    <View style={[styles.coachBubble, { gap: 8 }]}>
+      <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Yesterday</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4 }}>
+        {s.logged ? (
+          <Figure label={s.target_kcal ? `of ${fmt(s.target_kcal)} kcal` : 'kcal'} value={fmt(s.eaten_kcal)} />
+        ) : null}
+        {s.logged ? <Figure label="protein" value={`${s.eaten_protein_g}\u00a0g`} color={colors.protein} /> : null}
+        {s.burned_kcal ? <Figure label="burned" value={fmt(s.burned_kcal)} /> : null}
+        {s.balance_kcal != null && s.balance_word && s.balance_word !== 'even' ? (
+          <Figure label={s.balance_word} value={fmt(s.balance_kcal)} />
+        ) : null}
+        {s.sleep_minutes ? <Figure label="sleep" value={hm(s.sleep_minutes)} color={colors.sleep} /> : null}
+      </View>
+      {s.trained.length ? (
+        <Text style={[words(400), { fontSize: 14, color: colors.soft }]}>Trained: {s.trained.join(', ')}</Text>
+      ) : null}
+      <Text style={[words(400), styles.coachText]}>{s.went_well}</Text>
+      <Text style={[words(400), styles.coachText]}>{s.fix_today}</Text>
+    </View>
+  );
+}
+
+/** Today's plan: the headline, today's targets inline, the session and the one food focus. */
 function PlanCard({ plan }: { plan: MorningPlan | null }) {
   if (!plan) return null;
   return (
     <View style={[styles.coachBubble, { gap: 8 }]}>
-      <Overline>Today&apos;s plan</Overline>
-      <Text style={[words(400), styles.coachText]}>{plan.headline}</Text>
+      <Text style={[words(600), { fontSize: 15, color: colors.text }]}>Today</Text>
+      <Text style={[words(500), styles.coachText]}>{plan.headline}</Text>
       {plan.target_kcal ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4 }}>
           <Figure label="kcal" value={fmt(plan.target_kcal)} />
           <Figure label="protein" value={`${plan.target_protein_g}\u00a0g`} color={colors.protein} />
           <Figure label="carbs" value={`${plan.target_carbs_g}\u00a0g`} color={colors.carbs} />
+          {plan.target_fat_g ? <Figure label="fat" value={`${plan.target_fat_g}\u00a0g`} color={colors.fat} /> : null}
         </View>
       ) : null}
-      <Text style={[words(400), { fontSize: 14, lineHeight: 20, color: colors.soft }]}>
-        {plan.fuel} {plan.training}
-      </Text>
-      <Pressable onPress={() => router.push('/plan')} accessibilityRole="button">
-        <Text style={[words(600), { fontSize: 13, color: colors.fuel }]}>Open today&apos;s session</Text>
-      </Pressable>
+      <Text style={[words(400), styles.coachText]}>{plan.training}</Text>
+      <Text style={[words(400), { fontSize: 14, lineHeight: 20, color: colors.soft }]}>{plan.fuel}</Text>
+      {plan.event_name && plan.event_days != null && plan.event_days >= 0 ? (
+        <Text style={[words(500), { fontSize: 14, color: colors.yellow }]}>
+          {plan.event_days === 0 ? `${plan.event_name} is today` : `${plan.event_days} days to ${plan.event_name}`}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -163,7 +216,27 @@ function ReviewCard({ review }: { review: DayReview | null }) {
 
 export default function CoachScreen() {
   const insets = useSafeAreaInsets();
-  const { ask, say } = useLocalSearchParams<{ ask?: string; say?: string }>();
+  const { ask, say, brief, session, from } = useLocalSearchParams<{
+    ask?: string;
+    say?: string;
+    brief?: string;
+    session?: string;
+    /** "push" when opened from the morning notification (counted, to see whether it's useful). */
+    from?: string;
+  }>();
+  const source = useDataSource();
+  const health = useHealth();
+  // Apple Health data reaches the server only when the app syncs, so wait for this open's sync.
+  const synced = source !== 'apple' || !health.connected || health.lastSyncedAt != null;
+  const training = useTraining();
+  const names = new Map(training.exercises.map((e) => [e.id, e.name]));
+  const [note, setNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Where each message sits in the list, so a link can open the chat at this morning's briefs.
+  const ys = useRef(new Map<string, number>());
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const [askPush, setAskPush] = useState(false);
+  const morningTried = useRef(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState('');
@@ -183,19 +256,162 @@ export default function CoachScreen() {
   const load = useCallback(async () => {
     const { data } = await supabase
       .from('coach_messages')
-      .select('id, role, kind, content, created_at, meta')
-      .in('kind', ['chat', 'morning_plan', 'day_review'])
+      .select('id, role, kind, content, created_at, meta, day')
+      .in('kind', ['chat', 'morning_plan', 'day_review', 'day_summary', 'workout_suggestion'])
       .order('created_at', { ascending: false })
       .limit(60);
-    setMessages(((data as Message[]) ?? []).reverse());
+    const rows = ((data as Message[]) ?? []).reverse();
+    setMessages(rows);
     setLoaded(true);
+    return rows;
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, [load]),
+      // Ticks waiting on the phone (no signal earlier) go first, so the card shows them saved.
+      // Never wait long: the chat loads even if the queue can't be sent yet.
+      Promise.race([flushTicks().catch(() => false), new Promise((r) => setTimeout(r, 1500))])
+        .then(() => load())
+        .then(async (rows) => {
+          // Safety net: if the morning schedule hasn't written today's briefs yet, write them now.
+          // After an Apple Health sync, a provisional 7:00 brief is rewritten once with last night's data.
+          const today = localToday();
+          const has = rows.some((m) => m.kind === 'morning_plan' && m.day === today);
+          if (synced && new Date().getHours() >= 4 && !morningTried.current) {
+            morningTried.current = true;
+            const before = has ? JSON.stringify(rows.filter((m) => m.day === today).map((m) => m.content)) : null;
+            await getMorning(source === 'apple').catch(() => {});
+            const after = await load();
+            if (!before || JSON.stringify(after.filter((m) => m.day === today).map((m) => m.content)) !== before) {
+              rows = after;
+            }
+          }
+          // Ticks still waiting are shown on today's session even before they're saved.
+          const open = [...rows].reverse().find((m) => m.kind === 'workout_suggestion' && m.day === today);
+          if (open) {
+            const waiting = await pendingTicks(open.id);
+            if (waiting.length) {
+              const ticks = { ...(open.meta?.ticks ?? {}) };
+              const sets = { ...(open.meta?.sets ?? {}) };
+              for (const t of waiting) {
+                if (t.on) ticks[t.key] = true;
+                else delete ticks[t.key];
+                if (t.set) sets[t.key] = t.set;
+              }
+              setMessages((all) =>
+                all.map((x) => (x.id === open.id ? { ...x, meta: { ...(x.meta ?? {}), ticks, sets } } : x)),
+              );
+            }
+          }
+          if (from === 'push') {
+            const ui = profile?.ui_state ?? {};
+            update({ ui_state: { ...ui, push_opens: String(Number(ui.push_opens ?? 0) + 1) } }).catch(() => {});
+            router.setParams({ from: undefined });
+          }
+          // "Open the brief" (Today's card, the morning notification): jump to this morning's briefs.
+          if (brief) {
+            const first = rows.find((m) => (m.kind === 'day_summary' || m.kind === 'morning_plan') && m.day === today);
+            if (first) setJumpTo(first.id);
+            router.setParams({ brief: undefined });
+          }
+        });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [load, brief, synced]),
   );
+
+  // Once someone has seen a morning plan, offer the morning notification, once.
+  useEffect(() => {
+    if (!loaded || profile?.ui_state?.push_asked || !messages.some((m) => m.kind === 'morning_plan')) return;
+    pushAllowed().then((on) => setAskPush(!on));
+  }, [loaded, messages, profile]);
+  const answerPush = async (yes: boolean) => {
+    setAskPush(false);
+    if (yes) await registerPush(true);
+    update({ ui_state: { ...(profile?.ui_state ?? {}), push_asked: new Date().toISOString() } }).catch(() => {});
+  };
+
+  // Today's session: the newest workout_suggestion of today, open until it's logged.
+  const today = localToday();
+  const latestSession = [...messages].reverse().find((m) => m.kind === 'workout_suggestion' && m.day === today);
+  const openSession = latestSession && !latestSession.meta?.session_id ? latestSession : null;
+
+  /** A tick (or untick, or a set corrected by long-press): shown at once, saved one at a time. */
+  const tick = (m: Message, key: string, set?: { reps: number; weight_kg: number | null }) => {
+    const ticks = set ? { ...(m.meta?.ticks ?? {}), [key]: true as const } : toggleTick(m.meta?.ticks ?? {}, key);
+    const on = !!ticks[key];
+    const sets = set ? { ...(m.meta?.sets ?? {}), [key]: set } : m.meta?.sets;
+    const meta = { ...(m.meta ?? {}), ticks, sets };
+    setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, meta } : x)));
+    // Waits on the phone if there's no signal, and is sent with the next tick or before Done.
+    saveTick({ message: m.id, key, on, set }).catch(() => {});
+  };
+
+  /** Long-press a set: what was actually done ("8 × 60"), so Done logs the truth. */
+  const correctSet = (m: Message, key: string, reps: number, kg: number | null) => {
+    const ask = `${reps}${kg ? ` × ${kg}` : ''}`;
+    const apply = (text?: string) => {
+      const set = text ? parseSetEdit(text) : null;
+      if (set) tick(m, key, set);
+    };
+    if (Platform.OS === 'ios') {
+      Alert.prompt('What did you do?', 'Reps, then kg: 8 × 60', apply, 'plain-text', ask, 'numbers-and-punctuation');
+    } else if (typeof window !== 'undefined' && typeof window.prompt === 'function') {
+      apply(window.prompt('Reps, then kg: 8 × 60', ask) ?? undefined);
+    }
+  };
+
+  /** Done: the ticked sets become today's workout (once, however often it's tapped), and the card says so. */
+  const finishSession = async (m: Message): Promise<boolean> => {
+    const plan = parse<Plan>(m.content);
+    const sets = plan ? setsFromTicks(plan, m.meta?.ticks ?? {}, m.meta?.sets ?? {}) : [];
+    if (!plan || !sets.length) {
+      setNote('Tick the sets you did, then say done.');
+      return false;
+    }
+    setSaving(true);
+    try {
+      await flushTicks();
+      const id = await saveSession({ name: plan.name, log_id: m.id }, sets);
+      const meta = { ...(m.meta ?? {}), session_id: id };
+      setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, meta } : x)));
+      const { error: e } = await supabase.from('coach_messages').update({ meta }).eq('id', m.id);
+      // The workout is saved either way; the card catches up next time Coach opens.
+      if (e) setNote('Logged. The card updates next time you open Coach.');
+      training.reload();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Plans today's session (or opens the one already planned) and jumps to it in the chat. */
+  const planSession = useCallback(async () => {
+    if (latestSession) return setJumpTo(latestSession.id);
+    setThinking(true);
+    setError(null);
+    try {
+      await suggestWorkout(training.load, historySummary(training.sessions, training.byId));
+      const rows = await load();
+      const fresh = [...rows].reverse().find((m) => m.kind === 'workout_suggestion' && m.day === localToday());
+      if (fresh) setJumpTo(fresh.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+    setThinking(false);
+  }, [latestSession, training.load, training.sessions, training.byId, load, setThinking, setError]);
+
+  // "Plan today's session" from Train opens here and plans it (once the training data is in).
+  const planned = useRef(false);
+  useEffect(() => {
+    if (session && loaded && training.loaded && !planned.current) {
+      planned.current = true;
+      router.setParams({ session: undefined });
+      planSession();
+    }
+  }, [session, loaded, training.loaded, planSession]);
 
   /** Logs one message; true when it was a log (handled here), false when the coach should answer. */
   const logOnce = useCallback(
@@ -238,7 +454,7 @@ export default function CoachScreen() {
         return true;
       }
     },
-    [load, profile, update],
+    [load, profile, update, setAsking, setError, setRetry, setThinking],
   );
 
   const undo = useCallback(
@@ -250,7 +466,7 @@ export default function CoachScreen() {
       }
       await load();
     },
-    [load],
+    [load, setError],
   );
 
   async function toggleMic() {
@@ -285,6 +501,24 @@ export default function CoachScreen() {
           created_at: new Date().toISOString(),
         },
       ]);
+      setNote(null);
+      // "done" finishes today's open session; asking to change it goes straight to the coach.
+      if (openSession && isDoneMessage(message)) {
+        await supabase
+          .from('coach_messages')
+          .insert({ role: 'user', kind: 'chat', content: message, meta: { rule: 'done' } });
+        await finishSession(openSession);
+        await load();
+        setThinking(false);
+        return;
+      }
+      // A change that names one of the session's exercises goes straight to the coach; anything
+      // else goes to the logger first ("had eggs instead of oats" is food, not a session edit).
+      const sessionNames = openSession
+        ? (parse<Plan>(openSession.content)?.exercises ?? []).map((e) => names.get(e.exercise_id) ?? e.exercise_id)
+        : [];
+      const edit = !!openSession && isSessionEdit(message) && namesSessionExercise(message, sessionNames);
+      if (edit) toCoach = true;
       // Anything but a chip or a plain question while a question is waiting is checked for
       // food or training to log first. Once it's a log it never falls through to the coach.
       const waiting = pending.current;
@@ -298,12 +532,15 @@ export default function CoachScreen() {
         const done = await logOnce(full, message, newLogId());
         if (done) return;
       }
-      const { error: fnError } = await supabase.functions.invoke('coach-chat', { body: { message } });
+      const { error: fnError } = await supabase.functions.invoke('coach-chat', {
+        body: { message, ...(edit ? { routed: 'edit' } : {}) },
+      });
       if (fnError) setError(await errorText(fnError));
       await load();
       setThinking(false);
     },
-    [thinking, load, logOnce],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [thinking, load, logOnce, setError, setText, setThinking, openSession],
   );
 
   // "What should I eat next?" from Today opens here and asks straight away.
@@ -341,7 +578,13 @@ export default function CoachScreen() {
         ref={list}
         style={{ flex: 1 }}
         contentContainerStyle={styles.messages}
-        onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
+        onContentSizeChange={() => {
+          const y = jumpTo ? ys.current.get(jumpTo) : undefined;
+          if (jumpTo && y != null) {
+            list.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+            setJumpTo(null);
+          } else if (!jumpTo) list.current?.scrollToEnd({ animated: true });
+        }}
         keyboardShouldPersistTaps="handled">
         {loaded && messages.length === 0 && !thinking ? (
           <View style={[styles.coachBubble, { maxWidth: '100%' }]}>
@@ -355,9 +598,24 @@ export default function CoachScreen() {
           const prev = messages[i - 1];
           const gap = !prev || Date.parse(m.created_at) - Date.parse(prev.created_at) > 30 * 60 * 1000;
           return (
-            <View key={m.id} style={{ gap: 10 }}>
+            <View key={m.id} style={{ gap: 10 }} onLayout={(e) => ys.current.set(m.id, e.nativeEvent.layout.y)}>
               {gap ? <Text style={[words(400), styles.stamp]}>{stamp(m.created_at)}</Text> : null}
-              {m.kind === 'morning_plan' ? (
+              {m.kind === 'day_summary' ? (
+                <SummaryCard summary={parse<DaySummary>(m.content)} />
+              ) : m.kind === 'workout_suggestion' ? (
+                parse<Plan>(m.content) ? (
+                  <SessionCard
+                    plan={parse<Plan>(m.content)!}
+                    meta={m.meta ?? null}
+                    names={names}
+                    latest={m.id === latestSession?.id}
+                    busy={saving}
+                    onTick={(key) => tick(m, key)}
+                    onCorrect={(key, reps, kg) => correctSet(m, key, reps, kg)}
+                    onDone={() => finishSession(m)}
+                  />
+                ) : null
+              ) : m.kind === 'morning_plan' ? (
                 <PlanCard plan={parse<MorningPlan>(m.content)} />
               ) : m.kind === 'day_review' ? (
                 <ReviewCard review={parse<DayReview>(m.content)} />
@@ -381,6 +639,24 @@ export default function CoachScreen() {
           </View>
         ) : null}
         {error ? <Text style={[words(500), styles.error]}>{error}</Text> : null}
+        {note ? (
+          <View style={styles.coachBubble}>
+            <Text style={[words(400), styles.coachText]}>{note}</Text>
+          </View>
+        ) : null}
+        {askPush ? (
+          <View style={[styles.coachBubble, { gap: 8 }]}>
+            <Text style={[words(400), styles.coachText]}>Want this plan as a notification each morning?</Text>
+            <View style={{ flexDirection: 'row', gap: 18 }}>
+              <Pressable onPress={() => answerPush(true)} style={styles.logAction} accessibilityRole="button">
+                <Text style={[words(600), styles.logActionText]}>Turn on</Text>
+              </Pressable>
+              <Pressable onPress={() => answerPush(false)} style={styles.logAction} accessibilityRole="button">
+                <Text style={[words(600), { fontSize: 14, color: colors.muted }]}>Not now</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
         {siriTip ? (
           <View style={[styles.coachBubble, { gap: 4 }]}>
             <Text style={[words(600), styles.coachText]}>Next time, try Siri</Text>
@@ -435,6 +711,11 @@ export default function CoachScreen() {
               <Text style={[words(500), { fontSize: 13, color: colors.muted }]}>Skip the question</Text>
             </Pressable>
           ) : null}
+          <Pressable style={styles.chip} onPress={planSession} disabled={thinking} accessibilityRole="button">
+            <Text style={[words(500), { fontSize: 13, color: colors.text }]}>
+              {latestSession ? 'Today’s session' : 'Plan today’s session'}
+            </Text>
+          </Pressable>
           {CHIPS.map((c) => (
             <Pressable
               key={c}
