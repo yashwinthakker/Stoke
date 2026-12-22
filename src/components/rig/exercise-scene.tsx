@@ -2,6 +2,7 @@
 // An exercise demonstrated in 3D: the rigged body looping through the move's keyframes, with the kit
 // (bar, dumbbells, bench, cable) following the hands. Matte chalk on the board. Still on the key
 // position when the phone asks for less motion.
+import '@/components/body3d/polyfill'; // before anything that loads three (see polyfill.ts)
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';

@@ -1,6 +1,7 @@
 // The rigged body as three.js objects: a SkinnedMesh on the baked 65-bone skeleton, plus what the pose
 // solver needs to know about the rest pose (each bone's world position and rotation, the direction to
 // its child, and the way its joint points).
+import '@/components/body3d/polyfill'; // before anything that loads three (see polyfill.ts)
 import {
   Bone,
   BufferAttribute,

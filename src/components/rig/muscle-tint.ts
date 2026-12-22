@@ -1,6 +1,7 @@
 // Tints the worked muscles on the 3D body. Each vertex is given a muscle once per body, from the bone
 // that moves it most and the way its surface faces in the rest pose (a T-pose: arms along ±x, palms
 // down, facing +z). Rough by design: it shows where the work is, not anatomy-class boundaries.
+import '@/components/body3d/polyfill'; // before anything that loads three (see polyfill.ts)
 import { BufferAttribute, Color, type MeshStandardMaterial, type SkinnedMesh } from 'three';
 
 import { LOAD_COLORS } from '@/components/body3d/model';
