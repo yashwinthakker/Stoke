@@ -85,6 +85,7 @@ export function demoLatest(today: string): DailyHealth {
 }
 
 const item = (id: string, name: string, kcal: number, p: number, c: number, f: number, pos = 0) => ({
+  // Fibre roughly follows carbs in the demo meals.
   id,
   meal_id: id,
   name,
@@ -94,7 +95,7 @@ const item = (id: string, name: string, kcal: number, p: number, c: number, f: n
   protein_g: p,
   carbs_g: c,
   fat_g: f,
-  fibre_g: null,
+  fibre_g: Math.round(c * 0.12 * 10) / 10,
   confidence: 'high' as const,
   position: pos,
 });

@@ -19,8 +19,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CoachQuestion } from '@/components/coach-question';
 import { Icon, Path, Svg } from '@/components/icon';
+import { Box } from '@/components/box';
 import { ChalkTally } from '@/components/chalk-tally';
-import { MetricRow, Panel, ScreenFade, SectionHeader } from '@/components/metrics';
+import { MetricRow, ScreenFade } from '@/components/metrics';
 import { Bar } from '@/components/ui';
 import { dayLabel, fmt } from '@/data/sample-day';
 import { getMorning, type DaySummary, type MorningPlan } from '@/lib/briefs';
@@ -40,7 +41,8 @@ import {
   type MetricKey,
 } from '@/lib/metrics';
 import { useProfile } from '@/lib/profile';
-import { balanceOf, onPace, type Balance } from '@/lib/energy';
+import { balanceOf, onPace } from '@/lib/energy';
+import { fibreEaten, fibreTarget } from '@/lib/fibre';
 import { activeFromStrain, bmr, todaysTargets, usualBefore } from '@/lib/targets';
 import { useHabitRefresh } from '@/lib/use-habits';
 import { localToday, useWhoop } from '@/lib/whoop';
@@ -51,13 +53,17 @@ const NUMBER_ROWS: MetricKey[] = ['hrv', 'rhr', 'steps'];
 
 const hmm = (m: number) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
+/** One macro in the fuel box: the name, grams eaten, the target under it, and a bar. */
 function MacroLine({ name, value, target, color }: { name: string; value: number; target: number; color: string }) {
   return (
-    <View style={{ flex: 1, gap: 6 }}>
+    <View style={{ flex: 1, gap: 3 }}>
       <Text style={[words(500), { fontSize: 13, color: colors.muted }]}>{name}</Text>
-      <Text style={[numbers, { fontSize: 17, color: colors.text }]} numberOfLines={1}>
+      <Text style={[numbers, { fontSize: 20, lineHeight: 22, color: colors.text }]} numberOfLines={1}>
         {Math.round(value)}
-        <Text style={[words(500), { fontSize: 12, color: colors.muted }]}> / {target} g</Text>
+        <Text style={[words(500), { fontSize: 12, color: colors.muted }]}> g</Text>
+      </Text>
+      <Text style={[words(400), { fontSize: 12, color: colors.chalkFaint }]} numberOfLines={1}>
+        of {target}
       </Text>
       <Bar value={value / Math.max(1, target)} color={color} height={5} />
     </View>
@@ -178,11 +184,12 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const weekday = (iso: string) => WEEKDAYS[new Date(`${iso}T12:00:00`).getDay()];
 
 /**
- * Burned against eaten, written as ruled rows. During the day a deficit "so far" mostly means
- * "hasn't eaten yet", so until 8pm the last row is On pace: where the day ends if they eat their
- * target. Colour (green when it matches the goal) only once the day is done. Hidden without a burn.
+ * Energy at the top of Today, like a header: Burned, Eaten and the balance in three aligned columns.
+ * During the day a deficit "so far" mostly means "hasn't eaten yet", so until 8pm the third column is
+ * On pace: where the day ends if they eat their target. Colour (green when it matches the goal) only
+ * once the day is done.
  */
-function EnergyRows({
+function EnergyHeader({
   eaten,
   burned,
   target,
@@ -201,87 +208,81 @@ function EnergyRows({
   const now = new Date();
   const dayLeft = (24 - now.getHours() - now.getMinutes() / 60) / 24;
   const balance = done ? balanceOf(eaten, burned) : onPace({ burnedSoFar: burned, restingPerDay, dayLeft, target });
-  if (!burned) return null;
-  const matches = (b: Balance) =>
-    (goal === 'lose_fat' && b.word === 'deficit') || (goal === 'build_muscle' && b.word === 'surplus');
-  const word = (b: Balance | null) =>
-    !b ? 'Balance' : b.word === 'even' ? 'Balance' : b.word === 'deficit' ? 'Deficit' : 'Surplus';
-  const rows: [string, string, string][] = [
-    [done ? 'Burned' : 'Burned so far', fmt(burned), colors.text],
-    [done ? 'Eaten' : 'Eaten so far', fmt(eaten), colors.text],
-    done
-      ? [word(balance), balance ? fmt(balance.kcal) : '–', balance && matches(balance) ? colors.good : colors.text]
-      : [
-          `On pace: ${balance ? (balance.word === 'even' ? 'about even' : `about ${fmt(balance.kcal)} ${balance.word}`) : '–'}`,
-          '',
-          colors.text,
-        ],
+  const matches =
+    !!balance &&
+    ((goal === 'lose_fat' && balance.word === 'deficit') || (goal === 'build_muscle' && balance.word === 'surplus'));
+  const third = done
+    ? {
+        label: !balance || balance.word === 'even' ? 'Balance' : balance.word === 'deficit' ? 'Deficit' : 'Surplus',
+        value: balance ? fmt(balance.kcal) : '–',
+        caption: 'kcal',
+        color: matches ? colors.good : colors.text,
+      }
+    : { label: 'On pace', value: balance ? fmt(balance.kcal) : '–', caption: balance?.word ?? ' ', color: colors.text };
+  const cols = [
+    {
+      label: 'Burned',
+      value: burned ? fmt(burned) : '–',
+      caption: burned ? (done ? 'kcal' : 'so far') : 'syncing',
+      color: colors.text,
+    },
+    { label: 'Eaten', value: fmt(eaten), caption: `of ${fmt(target)}`, color: colors.text },
+    third,
   ];
   return (
-    <Pressable
+    <Box
       onPress={() => router.push('/metric/burn')}
-      accessibilityRole="button"
-      accessibilityLabel={rows.map((r) => `${r[0]} ${r[1]}`).join(', ')}>
-      {rows.map(([name, value, color]) => (
-        <View key={name} style={styles.rule}>
-          <Text style={[words(500), styles.ruleLabel]}>{name}</Text>
-          {value ? <Text style={[numbers, styles.ruleValue, { color }]}>{value}</Text> : null}
+      label={cols.map((c) => `${c.label} ${c.value} ${c.caption}`).join(', ')}
+      style={styles.energy}>
+      {cols.map((c, i) => (
+        <View key={c.label} style={[styles.energyCol, i > 0 && styles.energyDivided]}>
+          <Text style={[words(500), styles.energyLabel]}>{c.label}</Text>
+          <Text style={[numbers, styles.energyValue, { color: c.color }]} numberOfLines={1} adjustsFontSizeToFit>
+            {c.value}
+          </Text>
+          <Text style={[words(400), styles.energyCaption]}>{c.caption}</Text>
         </View>
       ))}
-    </Pressable>
+    </Box>
   );
 }
+
+/** A box's title row: the name on the left, a chevron on the right when the box opens something. */
+function BoxHead({ title, open = false }: { title: string; open?: boolean }) {
+  return (
+    <View style={styles.boxHead}>
+      <Text style={[words(600), styles.boxTitle]}>{title}</Text>
+      {open ? <Icon name="chevron" size={14} color={colors.chalkDim} strokeWidth={2.4} /> : null}
+    </View>
+  );
+}
+
+/** A stat box's body: the detail on the left, the number big in the right corner. */
+function StatFoot({ detail, value, unit, color }: { detail: string; value: string; unit?: string; color: string }) {
+  return (
+    <View style={styles.statFoot}>
+      <Text style={[words(400), styles.small, { flex: 1 }]} numberOfLines={2}>
+        {detail}
+      </Text>
+      <Text style={[numbers, styles.statValue, { color }]} numberOfLines={1}>
+        {value}
+        {unit ? <Text style={[words(500), { fontSize: 13, color: colors.muted }]}>{unit}</Text> : null}
+      </Text>
+    </View>
+  );
+}
+
+const TILE_TINT: Record<string, string> = {
+  training: colors.boxLoad,
+  readiness: colors.boxRecovery,
+  sleep: colors.boxSleep,
+};
 
 /** Yesterday in one quiet line under today's plan: what was eaten against the target. */
 function yesterdayLine(s: DaySummary | null): string | undefined {
   if (!s) return undefined;
   if (!s.logged) return 'Yesterday nothing logged';
   return `Yesterday ${fmt(s.eaten_kcal)}${s.target_kcal ? ` of ${fmt(s.target_kcal)}` : ''} kcal`;
-}
-
-/** One ruled row on the board: a label (and detail) on the left, a value on the right, a chevron when it opens. */
-function RuledRow({
-  label: name,
-  detail,
-  value,
-  unit,
-  valueColor = colors.text,
-  href,
-  chevron = !!href,
-}: {
-  label: string;
-  detail?: string;
-  value?: string;
-  unit?: string;
-  valueColor?: string;
-  href?: string;
-  chevron?: boolean;
-}) {
-  const body = (
-    <View style={styles.rule}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[words(500), styles.ruleLabel, { color: colors.text }]}>{name}</Text>
-        {detail ? <Text style={[words(400), styles.small]}>{detail}</Text> : null}
-      </View>
-      {value ? (
-        <Text style={[numbers, styles.ruleValue, { color: valueColor }]}>
-          {value}
-          {unit ? <Text style={[words(500), { fontSize: 14, color: colors.muted }]}>{unit}</Text> : null}
-        </Text>
-      ) : null}
-      {chevron ? <Icon name="chevron" size={15} color={colors.yellow} strokeWidth={2.4} /> : null}
-    </View>
-  );
-  return href ? (
-    <Pressable
-      onPress={() => router.push(href as never)}
-      style={({ pressed }) => pressed && { opacity: 0.8 }}
-      accessibilityRole="button">
-      {body}
-    </Pressable>
-  ) : (
-    body
-  );
 }
 
 /** The streak as a number and a small chalk tally, no pill. */
@@ -424,7 +425,9 @@ export default function TodayScreen() {
   const connectedFor = profile?.health_connected_at
     ? (openedAt - Date.parse(profile.health_connected_at)) / 3_600_000
     : 0;
-  const eaten = sumItems((meals ?? []).filter((m) => m.status === 'ready').flatMap((m) => m.food_items));
+  const readyFoods = (meals ?? []).filter((m) => m.status === 'ready').flatMap((m) => m.food_items);
+  const eaten = sumItems(readyFoods);
+  const fibre = fibreEaten(readyFoods);
   // Extra fuel only for activity above your own usual (see trainingExtra in targets.ts).
   const todayActive = history.find((d) => d.day === today)?.active ?? activeFromStrain(healthToday?.strain);
   const usual = usualBefore(today, history);
@@ -584,15 +587,27 @@ export default function TodayScreen() {
           </View>
         </View>
 
-        {/* The one framed thing: the chalk tally */}
+        {/* Energy first, like a header: burned, eaten and the balance */}
+        {target && healthOn ? (
+          <EnergyHeader
+            eaten={eaten.kcal}
+            burned={healthToday?.kcal_burned ?? todayRow?.kcalBurned ?? null}
+            target={target.kcal}
+            restingPerDay={restingPerDay}
+            done={!isToday || hour >= 20}
+            goal={profile?.goal ?? null}
+          />
+        ) : null}
+
+        {/* Fuel: what's left to eat as the chalk tally, then the macros */}
         {target ? (
-          <View style={styles.hero}>
+          <Box tint={colors.boxFuel}>
             <Pressable
               onPress={() => router.push('/metric/fuel')}
               style={({ pressed }) => pressed && { opacity: 0.8 }}
               accessibilityRole="button">
               {isToday ? (
-                <ChalkTally left={left} target={target.kcal} hideNumbers={hideKcal} />
+                <ChalkTally left={left} target={target.kcal} hideNumbers={hideKcal} style={styles.tally} />
               ) : (
                 <ChalkTally
                   left={left}
@@ -600,9 +615,11 @@ export default function TodayScreen() {
                   hideNumbers={hideKcal}
                   value={hideKcal ? undefined : fmt(eaten.kcal)}
                   caption={hideKcal ? undefined : `eaten of ${fmt(target.kcal)}`}
+                  style={styles.tally}
                 />
               )}
             </Pressable>
+            <View style={styles.boxRule} />
             <Pressable
               onPress={() => router.push('/metric/protein')}
               style={styles.macros}
@@ -611,8 +628,9 @@ export default function TodayScreen() {
               <MacroLine name="Protein" value={eaten.protein} target={target.protein} color={colors.protein} />
               <MacroLine name="Carbs" value={eaten.carbs} target={target.carbs} color={colors.carbs} />
               <MacroLine name="Fat" value={eaten.fat} target={target.fat} color={colors.fat} />
+              <MacroLine name="Fibre" value={fibre} target={fibreTarget(target.kcal)} color={colors.fibre} />
             </Pressable>
-          </View>
+          </Box>
         ) : !profileLoading ? (
           <Link href="/setup" asChild>
             <Pressable style={styles.action} accessibilityRole="button">
@@ -624,64 +642,59 @@ export default function TodayScreen() {
           </Link>
         ) : null}
 
-        {/* Everything else: one ruled list on the board */}
-        <View style={styles.list}>
-          {/* This morning's plan first, yesterday quietly under it; both open in the Coach chat. */}
-          {plan && isToday ? (
-            <RuledRow label={plan.headline} detail={yesterdayLine(summary)} href="/coach?brief=1" />
-          ) : null}
-          {target && healthOn ? (
-            <EnergyRows
-              eaten={eaten.kcal}
-              burned={healthToday?.kcal_burned ?? todayRow?.kcalBurned ?? null}
-              target={target.kcal}
-              restingPerDay={restingPerDay}
-              done={!isToday || hour >= 20}
-              goal={profile?.goal ?? null}
-            />
-          ) : null}
-          {tiles
-            .filter((t) => t.key === 'training')
-            .map((t) => (
-              <RuledRow
-                key={t.key}
-                label={t.title}
-                detail={t.detail}
-                value={t.status}
-                unit={t.unit}
-                valueColor={t.statusColor}
-                href={t.href}
-              />
-            ))}
-          {tiles.some((t) => t.key !== 'training') ? (
-            <View style={[styles.rule, { paddingVertical: 0, alignItems: 'stretch' }]}>
-              {tiles
-                .filter((t) => t.key !== 'training')
-                .map((t, i) => (
-                  <Pressable
-                    key={t.key}
-                    onPress={() => router.push(t.href as never)}
-                    style={[styles.half, i > 0 && styles.halfDivided]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t.title}: ${t.status}. ${t.detail}`}>
-                    <Text style={[words(500), styles.ruleLabel]}>{t.title}</Text>
-                    <Text style={[numbers, styles.ruleValue, { color: t.statusColor }]}>{t.status}</Text>
-                    <Text style={[words(400), styles.small]}>{t.detail}</Text>
-                  </Pressable>
-                ))}
-            </View>
-          ) : null}
-          {target && isToday ? (
-            <RuledRow
-              label="What should I eat next?"
-              detail={!hideKcal ? `A meal that fits your ${fmt(left)} kcal left` : 'A meal that fits your day'}
-              href="/coach?ask=next"
-            />
-          ) : null}
-          {isToday && hour >= 17 && (meals?.length ?? 0) > 0 ? (
-            <RuledRow label="Review your day" href="/review" />
-          ) : null}
-        </View>
+        {/* This morning's plan, yesterday quietly under it; opens the briefs in the Coach chat */}
+        {plan && isToday ? (
+          <Box onPress={() => router.push('/coach?brief=1')} label={`Today's plan. ${plan.headline}`}>
+            <BoxHead title="Today's plan" open />
+            <Text style={[words(500), { fontSize: 16, lineHeight: 22, color: colors.text }]}>{plan.headline}</Text>
+            {yesterdayLine(summary) ? <Text style={[words(400), styles.small]}>{yesterdayLine(summary)}</Text> : null}
+          </Box>
+        ) : null}
+
+        {/* Training full width; recovery and sleep side by side, each in its own tint */}
+        {tiles
+          .filter((t) => t.key === 'training')
+          .map((t) => (
+            <Box
+              key={t.key}
+              tint={TILE_TINT[t.key]}
+              onPress={() => router.push(t.href as never)}
+              label={`${t.title}: ${t.status}${t.unit ?? ''}. ${t.detail}`}>
+              <BoxHead title={t.title} open />
+              <StatFoot detail={t.detail} value={t.status} unit={t.unit} color={t.statusColor} />
+            </Box>
+          ))}
+        {tiles.some((t) => t.key !== 'training') ? (
+          <View style={styles.pair}>
+            {tiles
+              .filter((t) => t.key !== 'training')
+              .map((t) => (
+                <Box
+                  key={t.key}
+                  tint={TILE_TINT[t.key] ?? colors.box}
+                  onPress={() => router.push(t.href as never)}
+                  label={`${t.title}: ${t.status}. ${t.detail}`}
+                  style={{ flex: 1 }}>
+                  <BoxHead title={t.title} open />
+                  <StatFoot detail={t.detail} value={t.status} unit={t.unit} color={t.statusColor} />
+                </Box>
+              ))}
+          </View>
+        ) : null}
+
+        {target && isToday ? (
+          <Box onPress={() => router.push('/coach?ask=next')} label="What should I eat next?">
+            <BoxHead title="What should I eat next?" open />
+            <Text style={[words(400), styles.small]}>
+              {!hideKcal ? `A meal that fits your ${fmt(left)} kcal left` : 'A meal that fits your day'}
+            </Text>
+          </Box>
+        ) : null}
+        {isToday && hour >= 17 && (meals?.length ?? 0) > 0 ? (
+          <Box onPress={() => router.push('/review')} label="Review your day">
+            <BoxHead title="Review your day" open />
+          </Box>
+        ) : null}
 
         {isToday && !DEMO && source === 'whoop' && !loading && !whoopConnected ? <ConnectWhoopCard /> : null}
         {isToday && !DEMO && source === 'apple' && apple.available && !apple.connected ? <ConnectHealthCard /> : null}
@@ -693,17 +706,17 @@ export default function TodayScreen() {
         {isToday ? <CoachQuestion started={started} compact /> : null}
 
         {/* Meals */}
-        <SectionHeader title="Meals" />
-        <Panel>
+        <Box style={{ gap: 4 }}>
+          <BoxHead title="Meals" />
           {meals === null ? (
-            <Text style={[words(400), styles.small, { paddingVertical: 14 }]}>Loading…</Text>
+            <Text style={[words(400), styles.small, { paddingVertical: 10 }]}>Loading…</Text>
           ) : meals.length === 0 ? (
             isToday ? (
-              <Text style={[words(400), styles.small, { paddingVertical: 14 }]}>Tap + to log a meal.</Text>
+              <Text style={[words(400), styles.small, { paddingVertical: 10 }]}>Tap + to log a meal.</Text>
             ) : (
               <Pressable
                 onPress={() => router.push({ pathname: '/log', params: { day: today } })}
-                style={{ paddingVertical: 14 }}
+                style={{ paddingVertical: 10 }}
                 accessibilityRole="button">
                 <Text style={[words(400), styles.small]}>
                   Nothing logged. <Text style={{ color: colors.yellow }}>Add to {weekday(today)}</Text>
@@ -713,36 +726,35 @@ export default function TodayScreen() {
           ) : (
             meals.map((m, i) => <MealRow key={m.id} meal={m} last={i === meals.length - 1} hideKcal={hideKcal} />)
           )}
-        </Panel>
-        {!isToday && (meals?.length ?? 0) > 0 ? (
-          <Pressable
-            onPress={() => router.push({ pathname: '/log', params: { day: today } })}
-            hitSlop={8}
-            accessibilityRole="button">
-            <Text style={[words(600), { fontSize: 15, color: colors.yellow }]}>Add to {weekday(today)}</Text>
-          </Pressable>
-        ) : null}
+          {!isToday && (meals?.length ?? 0) > 0 ? (
+            <Pressable
+              onPress={() => router.push({ pathname: '/log', params: { day: today } })}
+              hitSlop={8}
+              style={{ paddingTop: 8 }}
+              accessibilityRole="button">
+              <Text style={[words(600), { fontSize: 15, color: colors.yellow }]}>Add to {weekday(today)}</Text>
+            </Pressable>
+          ) : null}
+        </Box>
 
         {/* My numbers */}
         {rows.length && isToday ? (
-          <>
-            <SectionHeader title="My numbers" />
-            <Panel style={{ paddingVertical: 2 }}>
-              {rows.map(({ def, value, avg }, i) => (
-                <MetricRow
-                  key={def.key}
-                  icon={def.icon}
-                  title={def.title}
-                  last={i === rows.length - 1}
-                  value={value != null ? def.format(value) : '–'}
-                  unit={value != null ? def.unit : undefined}
-                  avg={avg != null ? def.format(avg) : null}
-                  trend={def.cumulative ? null : trend(def, value, avg)}
-                  href={`/metric/${def.key}`}
-                />
-              ))}
-            </Panel>
-          </>
+          <Box style={{ gap: 0 }}>
+            <BoxHead title="My numbers" />
+            {rows.map(({ def, value, avg }, i) => (
+              <MetricRow
+                key={def.key}
+                icon={def.icon}
+                title={def.title}
+                last={i === rows.length - 1}
+                value={value != null ? def.format(value) : '–'}
+                unit={value != null ? def.unit : undefined}
+                avg={avg != null ? def.format(avg) : null}
+                trend={def.cumulative ? null : trend(def, value, avg)}
+                href={`/metric/${def.key}`}
+              />
+            ))}
+          </Box>
         ) : null}
       </ScrollView>
     </View>
@@ -765,17 +777,21 @@ const styles = StyleSheet.create({
   ruleValue: { fontSize: 26, lineHeight: 28, color: colors.text },
   half: { flex: 1, gap: 2, paddingVertical: 12 },
   halfDivided: { borderLeftWidth: 1, borderLeftColor: colors.rule, paddingLeft: 14 },
-  energy: { borderTopWidth: 1, borderTopColor: colors.rule },
-  energyRule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 48,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.rule,
-  },
-  energyLabel: { fontSize: 15, color: colors.chalkSoft },
-  energyValue: { fontSize: 26, color: colors.text },
+  // Energy header: three equal columns, centred, with a hairline between them.
+  energy: { flexDirection: 'row', gap: 0, paddingVertical: 14, paddingHorizontal: 4 },
+  energyCol: { flex: 1, alignItems: 'center', gap: 2 },
+  energyDivided: { borderLeftWidth: 1, borderLeftColor: colors.boxLine },
+  energyLabel: { fontSize: 13, color: colors.chalkDim },
+  energyValue: { fontSize: 28, lineHeight: 32, color: colors.text },
+  energyCaption: { fontSize: 12, color: colors.chalkFaint },
+  boxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  boxTitle: { fontSize: 15, color: colors.chalkSoft, flexShrink: 1 },
+  boxRule: { height: 1, backgroundColor: colors.boxLine },
+  statFoot: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  statValue: { fontSize: 30, lineHeight: 32, textAlign: 'right' },
+  pair: { flexDirection: 'row', gap: 12 },
+  // The tally sits inside the fuel box, so it drops its own dashed frame.
+  tally: { borderWidth: 0, padding: 0 },
   page: { paddingHorizontal: space.xl, paddingBottom: 112, gap: 12 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
   title: { fontSize: 28, letterSpacing: -0.5, color: colors.text },

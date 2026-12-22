@@ -35,6 +35,15 @@ export const colors = {
   yellow,
   yellowTint,
 
+  // Section boxes (WHOOP-style): the board lifted a step, each tinted ~7% towards the colour of
+  // what it holds, so sections read apart at a glance without shouting.
+  box: '#24342D', // neutral: energy, meals, my numbers
+  boxFuel: '#2D392D', // food and the tally (yellow)
+  boxRecovery: '#263A31', // recovery or readiness (green)
+  boxSleep: '#273A37', // sleep (blue)
+  boxLoad: '#2D3833', // training (pink)
+  boxLine: '#304239', // dividers inside a box
+
   // Older names, now on the board
   ink: board, // screen background (also the text colour on yellow)
   inkTop: boardHigh,
@@ -57,6 +66,7 @@ export const colors = {
   protein: '#9BE3A8',
   carbs: '#F5C07A',
   fat: '#E3B0F2',
+  fibre: '#D8D29A',
   sleep: '#9CCBF0',
   load: '#F7A8C4', // training load
   streak: yellow,

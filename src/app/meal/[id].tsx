@@ -34,6 +34,7 @@ import {
   type FoodDraft,
   type Meal,
 } from '@/lib/meals';
+import { fibreEaten } from '@/lib/fibre';
 import { scaleToGrams } from '@/lib/food-scale';
 import { colors, numbers, words } from '@/theme/tokens';
 
@@ -511,7 +512,8 @@ export default function MealReview() {
             {fmt(total.kcal)}
             <Text style={[words(400), { fontSize: 14, color: colors.muted }]}>
               {' '}
-              kcal, P {Math.round(total.protein)}, C {Math.round(total.carbs)}, F {Math.round(total.fat)} g
+              kcal, P {Math.round(total.protein)}, C {Math.round(total.carbs)}, F {Math.round(total.fat)}, fibre{' '}
+              {Math.round(fibreEaten(items))} g
             </Text>
           </Text>
         </View>

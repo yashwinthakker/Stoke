@@ -1,30 +1,31 @@
-// Every exercise for one muscle group, each with its stick figure. Tap one for its page.
+// Every exercise for one muscle group, each with its 3D picture. Tap one for its page.
 import { router, useLocalSearchParams } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
-import { StickFigure } from '@/components/stick-figure';
-import { moveFor } from '@/data/exercise-moves';
-import { tintFor } from '@/lib/exercise-tint';
-import { GROUPS, muscleDef, plainMuscles, type GroupKey } from '@/lib/muscles';
+import { ExerciseThumb } from '@/components/exercise-thumb';
+import { exercisesFor } from '@/lib/catalogue';
+import { GROUPS, MUSCLES, plainMuscles, type GroupKey } from '@/lib/muscles';
+import { useProfile } from '@/lib/profile';
 import { useTraining } from '@/lib/use-training';
 import { colors, screenTitle, words } from '@/theme/tokens';
+
+// Muscles named in one fixed order (the body chart's), so every row reads the same way.
+const ORDER = new Map(MUSCLES.map((m, i) => [m.id, i]));
+const inOrder = (ids: string[]) => [...ids].sort((a, b) => (ORDER.get(a) ?? 99) - (ORDER.get(b) ?? 99));
 
 export default function MuscleWorkouts() {
   const insets = useSafeAreaInsets();
   const { group } = useLocalSearchParams<{ group: GroupKey }>();
-  const { exercises, load } = useTraining();
+  const { exercises } = useTraining();
+  const { profile } = useProfile();
   const name = GROUPS.find((g) => g.key === group)?.label ?? 'Muscle';
-  // Exercises whose main muscles are in this group; the most focused first.
-  const list = exercises
-    .filter((e) => e.primary_muscles.some((m) => muscleDef(m)?.group === group))
-    .sort(
-      (a, b) =>
-        b.primary_muscles.filter((m) => muscleDef(m)?.group === group).length / b.primary_muscles.length -
-          a.primary_muscles.filter((m) => muscleDef(m)?.group === group).length / a.primary_muscles.length ||
-        a.name.localeCompare(b.name),
-    );
+  // Stoke's catalogue plus the person's own exercises; the most focused on this group first.
+  const list = exercisesFor(
+    group,
+    exercises.map((e) => ({ id: e.id, name: e.name, primary: e.primary_muscles })),
+  );
   const back = () => (router.canGoBack() ? router.back() : router.replace('/train'));
 
   return (
@@ -40,7 +41,7 @@ export default function MuscleWorkouts() {
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 40 }}
         ListHeaderComponent={
           <Text style={[screenTitle, { marginBottom: 12 }]} accessibilityRole="header">
-            {name} workouts
+            {name}
           </Text>
         }
         renderItem={({ item: e }) => (
@@ -49,11 +50,11 @@ export default function MuscleWorkouts() {
             style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
             accessibilityLabel={e.name}>
-            <StickFigure move={moveFor(e)} thumb tint={tintFor(e, load)} />
+            <ExerciseThumb id={e.id} female={profile?.sex === 'female'} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[words(500), { fontSize: 16, color: colors.text }]}>{e.name}</Text>
               <Text style={[words(400), { fontSize: 13, color: colors.muted }]} numberOfLines={1}>
-                {plainMuscles(e.primary_muscles, 3)}
+                {plainMuscles(inOrder(e.primary), 3)}
               </Text>
             </View>
             <Icon name="chevron" size={15} color={colors.muted} strokeWidth={2.4} />

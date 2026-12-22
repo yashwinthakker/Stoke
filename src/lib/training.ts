@@ -9,6 +9,7 @@
 //   per-muscle reference: 2,500 kg·reps for big muscles, 1,200 medium, 700 small),
 //   so 100 means "as loaded as your hardest day".
 // It is an estimate from what you log, not a measurement of muscle damage.
+import { HELPER_CREDIT } from '@/lib/load-share';
 import { MUSCLES, muscleDef } from '@/lib/muscles';
 import { supabase } from '@/lib/supabase';
 import { localToday } from '@/lib/whoop';
@@ -71,7 +72,7 @@ export function sessionMuscleLoad(
     if (!ex) continue;
     const load = setLoad(set, ex, bodyWeightKg);
     for (const m of ex.primary_muscles) out[m] = (out[m] ?? 0) + load;
-    for (const m of ex.secondary_muscles) out[m] = (out[m] ?? 0) + load * 0.5;
+    for (const m of ex.secondary_muscles) out[m] = (out[m] ?? 0) + load * HELPER_CREDIT;
   }
   return out;
 }
@@ -155,11 +156,7 @@ export async function saveSession(
   let id = session.id;
   // Saving the same thing twice (Done tapped again after a dropped connection) keeps one workout.
   if (!id && session.log_id) {
-    const { data: same } = await supabase
-      .from('gym_sessions')
-      .select('id')
-      .eq('log_id', session.log_id)
-      .maybeSingle();
+    const { data: same } = await supabase.from('gym_sessions').select('id').eq('log_id', session.log_id).maybeSingle();
     if (same) return same.id as string;
   }
   if (!id) {
@@ -524,7 +521,7 @@ export function weeklySets(
       const ex = exercises.get(set.exercise_id);
       if (!ex || !set.reps) continue;
       if (ex.primary_muscles.includes(muscle)) sets += 1;
-      else if (ex.secondary_muscles.includes(muscle)) sets += 0.5;
+      else if (ex.secondary_muscles.includes(muscle)) sets += HELPER_CREDIT;
     }
   }
   return Math.round(sets * 2) / 2;

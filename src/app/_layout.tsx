@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 
+import RigPreview from '@/app/rig-preview';
 import { Setup } from '@/app/setup';
 import { Welcome } from '@/components/welcome';
 import { HealthProvider, useHealth } from '@/lib/health';
@@ -60,6 +61,8 @@ function Gate() {
   }, [ready]);
 
   if (!ready) return null;
+  // Development only (web preview): the 3D exercise preview, without signing in. Removed before release.
+  if (__DEV__ && typeof window !== 'undefined' && window.location?.pathname === '/rig-preview') return <RigPreview />;
   if (needsSignIn || !session) {
     return (
       <>

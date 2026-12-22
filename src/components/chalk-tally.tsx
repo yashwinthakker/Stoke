@@ -81,7 +81,7 @@ export function ChalkTally({
         {/* Faint strokes first, so a chalked one is never crossed out by a faint diagonal. */}
         {Array.from({ length: STROKES }, (_, i) =>
           i >= shown ? (
-            <Path key={i} d={strokePath(i)} stroke={colors.frame} strokeWidth={6} strokeLinecap="round" fill="none" />
+            <Path key={i} d={strokePath(i)} stroke={colors.dash} strokeOpacity={0.45} strokeWidth={6} strokeLinecap="round" fill="none" />
           ) : null,
         )}
         {Array.from({ length: shown }, (_, i) => (

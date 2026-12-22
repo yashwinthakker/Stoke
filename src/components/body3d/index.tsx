@@ -10,7 +10,7 @@ import { Canvas } from './canvas';
 import { muscleLabel } from '@/lib/muscles';
 import { colors, words } from '@/theme/tokens';
 
-import { LOAD_COLORS, loadState, type BodySex } from './model';
+import { FACING_ROT, LOAD_COLORS, loadState, type BodySex } from './model';
 import { BodyScene, type BodyView, type SceneControl } from './scene';
 
 export type { BodyView };
@@ -34,6 +34,10 @@ export function Body3D({
   fallbackGroup = 'back',
   view = 'load',
   sex = 'male',
+  tint,
+  describe,
+  startFacing = 'front',
+  fallback,
 }: {
   load: Record<string, number>;
   selected: string | null;
@@ -44,8 +48,16 @@ export function Body3D({
   view?: BodyView;
   /** Which body to show; anyone who chose not to say gets the male one. */
   sex?: BodySex;
+  /** Colours each muscle itself (an exercise's shares) instead of by load. */
+  tint?: (id: string) => { color: string; strength: number };
+  /** The tag shown for a tapped muscle, in place of its load state; also gives the tag's dot colour. */
+  describe?: (id: string) => { text: string; color: string };
+  /** Which side faces the viewer at first. */
+  startFacing?: 'front' | 'back';
+  /** Shown instead if 3D can't start. */
+  fallback?: ReactNode;
 }) {
-  const control = useRef<SceneControl>({ dragRot: 0, dragging: false });
+  const control = useRef<SceneControl>({ dragRot: FACING_ROT[startFacing], dragging: false });
   const start = useRef(0);
 
   const pan = useMemo(
@@ -71,7 +83,7 @@ export function Body3D({
   );
 
   return (
-    <Fallback fallback={<MuscleMap load={load} selected={fallbackGroup} />}>
+    <Fallback fallback={fallback ?? <MuscleMap load={load} selected={fallbackGroup} />}>
       <View
         style={[styles.wrap, { height }]}
         {...pan.panHandlers}
@@ -85,14 +97,22 @@ export function Body3D({
             control={control}
             view={view}
             sex={sex}
+            tint={tint}
           />
         </Canvas>
         {selected ? (
           // Names what was tapped, and how it's doing.
           <View style={styles.tag} pointerEvents="none" accessibilityLiveRegion="polite">
-            <View style={[styles.dot, { backgroundColor: LOAD_COLORS[loadState(load[selected])] }]} />
+            <View
+              style={[
+                styles.dot,
+                { backgroundColor: describe ? describe(selected).color : LOAD_COLORS[loadState(load[selected])] },
+              ]}
+            />
             <Text style={[words(600), { fontSize: 14, color: colors.text }]}>
-              {muscleLabel(selected)}, {view === 'anatomy' ? 'selected' : loadState(load[selected])}
+              {describe
+                ? describe(selected).text
+                : `${muscleLabel(selected)}, ${view === 'anatomy' ? 'selected' : loadState(load[selected])}`}
             </Text>
           </View>
         ) : null}

@@ -354,13 +354,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   why: { fontSize: 13, lineHeight: 18, color: colors.muted },
+  // A section box on Today, like the others.
   compact: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     minHeight: 52,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.rule,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: colors.box,
   },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.fuel },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

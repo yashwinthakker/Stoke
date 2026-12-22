@@ -220,6 +220,7 @@ export function BodyScene({
   control,
   view,
   sex = 'male',
+  tint,
 }: {
   load: Record<string, number>;
   selected: string | null;
@@ -229,6 +230,8 @@ export function BodyScene({
   control: MutableRefObject<SceneControl>;
   view: BodyView;
   sex?: BodySex;
+  /** Overrides the load colours: each muscle's colour and strength (0 = unlit), e.g. an exercise's shares. */
+  tint?: (id: string) => { color: string; strength: number };
 }) {
   const body = useRef<Group>(null);
   const { camera } = useThree();
@@ -245,8 +248,9 @@ export function BodyScene({
     const c = new Color();
     parts.pieceMuscle.forEach((id, i) => {
       const state = view === 'anatomy' ? 'anatomy' : loadState(load[id]);
-      c.set(state === 'anatomy' ? ANATOMY_GLOW : LOAD_COLORS[state]);
-      let k = STRENGTH[state];
+      const own = tint?.(id);
+      c.set(own ? own.color : state === 'anatomy' ? ANATOMY_GLOW : LOAD_COLORS[state]);
+      let k = own ? own.strength : STRENGTH[state];
       if (id === selected) {
         c.lerp(new Color('#FFFFFF'), 0.25);
         k = Math.min(1, k + 0.3 + 0.3 * swell);

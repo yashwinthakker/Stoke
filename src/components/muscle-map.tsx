@@ -56,30 +56,38 @@ export function MuscleMap({
   load,
   selected,
   width = 334,
+  combine = 'max',
+  fill = fillFor,
+  label,
 }: {
   load: Record<string, number>;
-  selected: Group;
+  selected?: Group;
   width?: number;
+  /** How a region shows the detailed muscles it stands for: the most loaded (Train), or their total (an exercise's shares). */
+  combine?: 'max' | 'sum';
+  /** The colour for a region's value. */
+  fill?: (value: number | undefined) => string;
+  /** Read by VoiceOver in place of the load summary. */
+  label?: string;
 }) {
-  // Each 2D region shows the most loaded of the detailed muscles it stands for.
-  const f = (...ms: string[]) => fillFor(Math.max(...ms.map((m) => load[m] ?? 0)));
+  const max = (...ms: string[]) =>
+    combine === 'sum' ? ms.reduce((t, m) => t + (load[m] ?? 0), 0) : Math.max(...ms.map((m) => load[m] ?? 0));
+  const f = (...ms: string[]) => fill(max(...ms));
   const sel = (g: Group) => (g === selected ? colors.chalk : 'none');
-  const max = (...ms: string[]) => Math.max(...ms.map((m) => load[m] ?? 0));
-  const shoulderFront = fillFor(max('front_delts', 'side_delts'));
+  const shoulderFront = fill(max('front_delts', 'side_delts'));
   const height = (width * 196) / 334;
-  const summary = GROUPS.map((g) => `${g.label} ${Math.max(...g.muscles.map((m) => load[m] ?? 0))}`).join(', ');
+  const summary =
+    label ??
+    `Body map, load index by group: ${GROUPS.map((g) => `${g.label} ${Math.max(...g.muscles.map((m) => load[m] ?? 0))}`).join(', ')}`;
 
   return (
-    <Svg
-      width={width}
-      height={height}
-      viewBox="0 0 260 240"
-      accessibilityRole="image"
-      accessibilityLabel={`Body map, load index by group: ${summary}`}>
+    <Svg width={width} height={height} viewBox="0 0 260 240" accessibilityRole="image" accessibilityLabel={summary}>
       {/* Front */}
       <G>
         <Circle cx={60} cy={18} r={12} fill={FILL.neutral} />
         <Rect x={55} y={29} width={10} height={9} fill={FILL.neutral} />
+        {/* The torso's outline, so the upper arms read as arms beside it */}
+        <Rect x={37} y={40} width={46} height={80} rx={16} fill={FILL.neutral} opacity={0.45} />
         <Ellipse cx={34} cy={52} rx={10} ry={9} fill={shoulderFront} stroke={sel('shoulders')} strokeWidth={2} />
         <Ellipse cx={86} cy={52} rx={10} ry={9} fill={shoulderFront} stroke={sel('shoulders')} strokeWidth={2} />
         <Ellipse
@@ -146,11 +154,14 @@ export function MuscleMap({
       <G transform="translate(140 0)">
         <Circle cx={60} cy={18} r={12} fill={FILL.neutral} />
         <Rect x={55} y={29} width={10} height={9} fill={FILL.neutral} />
-        <Ellipse cx={60} cy={45} rx={17} ry={8} fill={f('traps', 'mid_back')} stroke={sel('back')} strokeWidth={2} />
+        <Rect x={37} y={40} width={46} height={80} rx={16} fill={FILL.neutral} opacity={0.45} />
+        <Ellipse cx={60} cy={45} rx={17} ry={8} fill={f('traps')} stroke={sel('back')} strokeWidth={2} />
         <Ellipse cx={34} cy={53} rx={10} ry={9} fill={f('rear_delts')} stroke={sel('shoulders')} strokeWidth={2} />
         <Ellipse cx={86} cy={53} rx={10} ry={9} fill={f('rear_delts')} stroke={sel('shoulders')} strokeWidth={2} />
         <Ellipse cx={48} cy={78} rx={11} ry={19} fill={f('lats')} stroke={sel('back')} strokeWidth={2} />
         <Ellipse cx={72} cy={78} rx={11} ry={19} fill={f('lats')} stroke={sel('back')} strokeWidth={2} />
+        {/* Between the shoulder blades (rhomboids), over the inner edge of the lats */}
+        <Ellipse cx={60} cy={66} rx={7} ry={12} fill={f('mid_back')} stroke={sel('back')} strokeWidth={2} />
         <Ellipse
           cx={27}
           cy={76}

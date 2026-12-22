@@ -2,7 +2,7 @@
 // everyone whose moment has come (see morningDue: Apple Health at 7:00 local, WHOOP at 10:00 if
 // WHOOP's webhook hasn't already done it on waking) and sends each one push. Skips anyone who
 // hasn't opened the app in 3 days (morning_candidates). Only the schedule may call it: the
-// request must carry the service role key.
+// request must carry a service key (see isServiceKey).
 import { morningDue } from '../_shared/brief-plan.ts';
 import { writeMorning } from '../_shared/briefs.ts';
 import { admin, json } from '../_shared/whoop.ts';
@@ -18,9 +18,25 @@ type Candidate = {
   recovery_today: boolean;
 };
 
+/**
+ * The caller must hold a service key: the older service_role key or a newer sb_secret_ key both
+ * work. A key that isn't the one in this function's environment is checked by asking Supabase Auth
+ * for one user with it, which only a service key may do.
+ */
+async function isServiceKey(header: string | null): Promise<boolean> {
+  const token = (header ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return false;
+  if (token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) return true;
+  const url = Deno.env.get('SUPABASE_URL');
+  if (!url) return false;
+  const res = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=1`, {
+    headers: { apikey: token, Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  return !!res?.ok;
+}
+
 Deno.serve(async (req) => {
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!key || req.headers.get('Authorization') !== `Bearer ${key}`) return json({ error: 'Not allowed' }, 401);
+  if (!(await isServiceKey(req.headers.get('Authorization')))) return json({ error: 'Not allowed' }, 401);
 
   const started = Date.now();
   const db = admin();
