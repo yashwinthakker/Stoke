@@ -1,56 +1,57 @@
-# Welcome to your Expo app 👋
+# Stoke
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An iPhone food and training coach. You say, type or photograph what you ate and trained, and Stoke turns it into numbers, sets your targets from your sleep and recovery, and tells you what to do today.
 
-## Get started
+Built with Expo and React Native, Supabase, and Claude.
 
-1. Install dependencies
+## Screens
 
-   ```bash
-   npm install
-   ```
+These use demo data, not a real person's.
 
-2. Start the app
+| Today | Coach: morning brief | Coach: today's session |
+|---|---|---|
+| <img src="docs/screenshots/today.webp" width="260" alt="Today: calories left, macros, training, readiness and sleep"> | <img src="docs/screenshots/coach.webp" width="260" alt="Coach: yesterday's summary, today's plan and a logged breakfast"> | <img src="docs/screenshots/session.webp" width="260" alt="Coach: a legs session with sets to tick off"> |
 
-   ```bash
-   npx expo start
-   ```
+| Train | Exercise | Progress |
+|---|---|---|
+| <img src="docs/screenshots/train.webp" width="260" alt="Train: a 3D body coloured by muscle load"> | <img src="docs/screenshots/exercise.webp" width="260" alt="Back squat: 3D demonstration and history"> | <img src="docs/screenshots/progress.webp" width="260" alt="Progress: streak, fuel score and energy balance"> |
 
-In the output, you'll find options to open the app in a
+## What it does
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- **Log anything in one message.** "Had 3 eggs and toast, then bench 3 by 8 at 60" becomes a meal and a workout, from the chat or from Siri.
+- **Reads meals** from a photo, voice or text, and shows each food for you to check.
+- **Sets targets** from your goal, written in your own words, and from Apple Health or WHOOP.
+- **Writes two morning briefs:** how yesterday went, and the plan for today.
+- **Coaches in chat.** "Swap bench for dumbbell press" changes today's session.
+- **Shows your training** on a 3D body, with a demonstration for each exercise.
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## How it is built
 
-## Get a fresh project
+| Part | Where |
+|---|---|
+| App screens | `src/app` |
+| Goal, energy, target and training maths | `src/lib` |
+| 3D body and exercise demonstrations | `src/components/body3d`, `src/components/rig`, `src/data/rig` |
+| Server functions, including every AI call | `supabase/functions` |
+| Database, access rules and the morning schedule | `supabase/migrations` |
+| Siri | `plugins/siri`, `modules/stoke-siri` |
 
-When you're ready, run:
+## Choices and trade-offs
+
+- **The AI reads, the code calculates.** Claude turns messy input into structured data. Plain, tested functions work out goals and targets, so the same input gives the same number.
+- **Calorie floors sit outside the AI.** Targets never go below resting burn or a fixed minimum, whatever goal someone types.
+- **A small model for frequent jobs.** Claude Haiku reads meals, workouts and chat, which keeps the cost low enough for a monthly subscription. Claude Sonnet writes only today's plan, where quality matters most.
+- **Quick to log, easy to undo.** Things said in chat are saved straight away with an Undo button. The cost is that some estimates will be wrong, so meals can be opened and corrected.
+- **WHOOP tokens stay on the server**, encrypted in Supabase Vault, and never reach the phone.
+
+## Run it
 
 ```bash
-npm run reset-project
+npm install
+npm test
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+The app needs its own Supabase project. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY` in `.env.local`.
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Stoke gives general fitness information. It is not medical advice.

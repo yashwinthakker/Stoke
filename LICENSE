@@ -1,3 +1,17 @@
+Copyright (c) 2026 Yashwin Thakker. All rights reserved.
+
+This code is public so that people can read it. You may view it on GitHub.
+You may not copy, modify, distribute, sell or run it, or build a product from
+it, without written permission.
+
+Third-party parts keep their own licences. The app started from Expo's project
+template (MIT, Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)). The
+3D body comes from Quaternius' Universal Base Characters (CC0).
+
+---
+
+Expo project template licence:
+
 The MIT License (MIT)
 
 Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
